@@ -1,10 +1,15 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, Check, Sparkles } from 'lucide-react';
+import { TEAM_ROLES } from '../data/defensePrep';
 import {
   ArtifactGemIcon,
   DijkstraGraphIcon,
   ExplorerAgentIcon,
+  GameCoinSprite,
+  GameEnemySprite,
+  GameExitPortalSprite,
+  GameExplorerSprite,
   MoonThemeIcon,
   PatrolGuardIcon,
   ScrollBookIcon,
@@ -97,7 +102,13 @@ export const KissModeView: React.FC<KissModeViewProps> = ({
   onToggleTheme,
 }) => {
   const [checkedCards, setCheckedCards] = useState<Record<number, boolean>>({});
+  const [kissPenalty, setKissPenalty] = useState<number>(6);
   const checkedCount = Object.values(checkedCards).filter(Boolean).length;
+
+  const directCost = 6 + kissPenalty;
+  const detourCost = 7;
+  const detourWins = kissPenalty > 1;
+  const kissPath = detourWins ? [5, 0, 1, 2, 3, 4, 9] : [5, 6, 7, 8, 9];
 
   const toggleCheck = (idx: number) => {
     setCheckedCards((prev) => ({ ...prev, [idx]: !prev[idx] }));
@@ -166,15 +177,120 @@ export const KissModeView: React.FC<KissModeViewProps> = ({
           </h1>
           <p className="text-base text-[var(--gb-fg)] leading-relaxed">
             Our whole codebase does <strong>two jobs</strong>: (1) build a grid maze from a seed
-            number, and (2) steer a little explorer to the exit for the lowest possible cost without
-            bumping into guards.
+            number, and (2) steer a little explorer to pick up coins and reach the exit for the
+            lowest possible cost without bumping into enemies or guards.
           </p>
           <div className="pt-2 flex flex-wrap items-center gap-3 text-xs font-mono text-[var(--gb-fg-muted)]">
             <span className="text-[var(--gb-green)] font-semibold">4 Simple Blocks</span>
             <span>·</span>
-            <span className="text-[var(--gb-aqua)] font-semibold">4 One-Line PDF Links</span>
+            <span className="text-[var(--gb-red)] font-semibold">Live Enemy &amp; Coin Mini-Lab</span>
             <span>·</span>
-            <span className="text-[var(--gb-orange)] font-semibold">5 Defense Scripts</span>
+            <span className="text-[var(--gb-aqua)] font-semibold">5 Team Assignments</span>
+          </div>
+        </section>
+
+        {/* Interactive Enemy & Coin Mini-Lab in KISS Mode */}
+        <section className="gb-card rounded-xl p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <h2 className="text-xl font-bold text-[var(--gb-fg0)]">
+              Enemy &amp; Coin Rule in 5 Seconds (Slide Penalty 0–8)
+            </h2>
+            <span className="font-mono text-xs font-bold text-[var(--gb-red)]">
+              Enemy Penalty: -{kissPenalty}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+            <div className="md:col-span-6 gb-card-hard rounded-lg p-4">
+              <div className="grid grid-cols-5 gap-1.5 max-w-[270px] mx-auto">
+                {Array.from({ length: 15 }).map((_, idx) => {
+                  const isWall = idx > 9;
+                  const isOnPath = kissPath.includes(idx);
+                  const isStart = idx === 5;
+                  const isEnemy = idx === 7;
+                  const isExit = idx === 9;
+                  const isCoin = idx === 2;
+
+                  return (
+                    <div
+                      key={idx}
+                      className="aspect-square rounded border-2 flex flex-col items-center justify-center font-mono text-xs font-bold"
+                      style={{
+                        backgroundColor: isWall
+                          ? 'var(--gb-bg2)'
+                          : isEnemy && !isOnPath
+                          ? 'rgba(204, 36, 29, 0.22)'
+                          : isOnPath
+                          ? isEnemy
+                            ? 'rgba(254, 128, 25, 0.26)'
+                            : 'rgba(121, 116, 14, 0.24)'
+                          : 'var(--gb-bg0-s)',
+                        borderColor: isEnemy
+                          ? 'var(--gb-red)'
+                          : isOnPath
+                          ? 'var(--gb-green)'
+                          : 'var(--gb-bg2)',
+                      }}
+                    >
+                      {isStart ? (
+                        <GameExplorerSprite className="w-6 h-6" />
+                      ) : isExit ? (
+                        <GameExitPortalSprite className="w-6 h-6" />
+                      ) : isEnemy ? (
+                        <div className="flex flex-col items-center">
+                          <GameEnemySprite className="w-5 h-5" />
+                          <span className="text-[8px] text-[var(--gb-red)] leading-none">
+                            -{kissPenalty}
+                          </span>
+                        </div>
+                      ) : isCoin ? (
+                        <GameCoinSprite className="w-5 h-5" />
+                      ) : isWall ? (
+                        <span className="text-[var(--gb-gray)]">#</span>
+                      ) : (
+                        <span className={isOnPath ? 'text-[var(--gb-green)]' : 'text-[var(--gb-fg-muted)]'}>
+                          {isOnPath ? '•' : '.'}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="md:col-span-6 space-y-3">
+              <div className="space-y-1">
+                <label htmlFor="kiss-enemy-slider" className="text-xs font-mono text-[var(--gb-fg-muted)]">
+                  DRAG ENEMY PENALTY ({kissPenalty} pts)
+                </label>
+                <input
+                  id="kiss-enemy-slider"
+                  type="range"
+                  min={0}
+                  max={8}
+                  value={kissPenalty}
+                  onChange={(e) => setKissPenalty(Number(e.target.value))}
+                  className="w-full accent-[var(--gb-red)] cursor-pointer"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                <div className="gb-card-hard rounded p-2.5">
+                  <div className="text-[var(--gb-red)] font-bold">Fight Enemy</div>
+                  <div className="text-base font-bold text-[var(--gb-fg0)]">{directCost} cost</div>
+                </div>
+                <div className="gb-card-hard rounded p-2.5">
+                  <div className="text-[var(--gb-green)] font-bold">Walk Detour</div>
+                  <div className="text-base font-bold text-[var(--gb-fg0)]">{detourCost} cost</div>
+                </div>
+              </div>
+
+              <p className="text-xs sm:text-sm text-[var(--gb-fg)] leading-relaxed">
+                {detourWins
+                  ? `Walking around costs ${detourCost} < fighting (${directCost}), so Dijkstra takes the top clear path and grabs the coin along the way!`
+                  : `With penalty ${kissPenalty}, fighting straight through (${directCost}) is cheaper than walking around (${detourCost}).`}
+              </p>
+            </div>
           </div>
         </section>
 
@@ -245,12 +361,29 @@ export const KissModeView: React.FC<KissModeViewProps> = ({
           </div>
         </section>
 
-        {/* Step 3: The 4 PDFs in 1 Sentence Each */}
+        {/* Step 3: Who Explains What (5 Members) + PDFs */}
+        <section className="space-y-4">
+          <h2 className="text-xl sm:text-2xl font-bold text-[var(--gb-fg0)]">
+            3. Who Explains What (5-Member Lineup)
+          </h2>
+          <div className="gb-card rounded-lg divide-y divide-[var(--gb-bg2)]">
+            {TEAM_ROLES.map((r) => (
+              <div key={r.member} className="p-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-5">
+                <div className="font-mono text-xs font-bold text-[var(--gb-orange)] sm:w-44 shrink-0">
+                  {r.member} · {r.filesOwned[0]}
+                </div>
+                <p className="text-sm text-[var(--gb-fg0)]">{r.defenseQuestion}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Step 4: The 4 PDFs in 1 Sentence Each */}
         <section className="space-y-4">
           <div className="flex items-center gap-2.5">
             <ScrollBookIcon className="w-5 h-5" />
             <h2 className="text-xl sm:text-2xl font-bold text-[var(--gb-fg0)]">
-              3. How Our Lecture PDFs Connect (1 Sentence Each)
+              4. How Our Lecture PDFs Connect (1 Sentence Each)
             </h2>
           </div>
           <div className="gb-card rounded-lg divide-y divide-[var(--gb-bg2)]">
@@ -265,11 +398,11 @@ export const KissModeView: React.FC<KissModeViewProps> = ({
           </div>
         </section>
 
-        {/* Step 4: Interactive Defense Checklist */}
+        {/* Step 5: Interactive Defense Checklist */}
         <section className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <h2 className="text-xl sm:text-2xl font-bold text-[var(--gb-fg0)]">
-              4. Tap Each Question Once You Can Explain It
+              5. Tap Each Question Once You Can Explain It
             </h2>
             <span className="font-mono text-xs font-bold text-[var(--gb-green)]">
               Ready: {checkedCount}/{QUICK_SCRIPTS.length}
@@ -318,7 +451,7 @@ export const KissModeView: React.FC<KissModeViewProps> = ({
               Got the big picture?
             </div>
             <p className="text-sm text-[var(--gb-fg-muted)]">
-              Jump back to the full interactive code walkthroughs and live simulators anytime.
+              Jump back to the full interactive playable dungeon game and code walkthroughs anytime.
             </p>
           </div>
           <motion.button

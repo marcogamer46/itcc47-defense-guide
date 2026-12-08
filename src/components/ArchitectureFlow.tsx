@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
-import { TEAM_ROLES } from '../data/defensePrep';
+import {
+  ACTIONS_REFERENCE,
+  API_CONTRACTS,
+  BASE_CASES,
+  TEAM_ROLES,
+} from '../data/defensePrep';
 import {
   ArtifactGemIcon,
   DijkstraGraphIcon,
@@ -26,7 +31,7 @@ const PIPELINE_STAGES: StageNode[] = [
     label: 'TerrainGenerator',
     sublabel: 'terrain_generator.py',
     layer: 'src/student',
-    owner: 'Teammate 2',
+    owner: 'Gonzaga',
     inputDesc: 'TerrainGenerationSpec + int seed',
     outputDesc: 'Immutable Terrain ("." floor / "#" wall rows)',
     explanation:
@@ -39,7 +44,7 @@ const PIPELINE_STAGES: StageNode[] = [
     label: 'LevelGenerator',
     sublabel: 'level_generator.py',
     layer: 'src/student',
-    owner: 'Teammate 2',
+    owner: 'Rafak',
     inputDesc: 'LevelSpecification + seed + injected TerrainGeneratorContract',
     outputDesc: 'Immutable LevelDefinition (start, exit, character, artifacts, enemies)',
     explanation:
@@ -52,7 +57,7 @@ const PIPELINE_STAGES: StageNode[] = [
     label: 'Entity Wrappers',
     sublabel: 'character.py · artifact.py · enemy.py',
     layer: 'src/student',
-    owner: 'Teammate 1',
+    owner: 'Oepena & Sanchez',
     inputDesc: 'Raw constructor args (IDs, Position, value / penalty)',
     outputDesc: 'Read-only validated objects -> adapted to *Definition records',
     explanation:
@@ -78,22 +83,25 @@ const PIPELINE_STAGES: StageNode[] = [
     label: 'AgentController',
     sublabel: 'controller.py',
     layer: 'src/student',
-    owner: 'Teammate 3',
+    owner: 'Batoy',
     inputDesc: 'WorldSnapshot + agent_id',
     outputDesc: 'Single WorldAction (MOVE_*, COLLECT, ENGAGE, WAIT, EXIT)',
     explanation:
       'Runs weighted Dijkstra (`heapq`) over `(position, turn, defeated)` states to minimize `actions + encounter_penalties`, dodging patrols at both `turn` and `turn + 1`.',
     defenseTip:
-      'Highlight the scoring formula: Total Cost = accepted actions + encounter penalties. Lower total cost keeps final points above the zero-score ceiling!',
+      'Highlight the scoring rule: Total Cost = accepted actions + encounter penalties. Lower total cost avoids the 5-point per excess unit deduction!',
   },
 ];
 
+type ReferenceTab = 'contracts' | 'cases' | 'actions';
+
 export const ArchitectureFlow: React.FC = () => {
   const [selectedStageId, setSelectedStageId] = useState<string>('controller');
+  const [refTab, setRefTab] = useState<ReferenceTab>('contracts');
   const activeStage = PIPELINE_STAGES.find((s) => s.id === selectedStageId) ?? PIPELINE_STAGES[0];
 
   return (
-    <section id="overview" className="space-y-8">
+    <section id="overview" className="space-y-10">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-xs font-mono uppercase tracking-wider text-[var(--gb-orange)] font-semibold">
@@ -187,47 +195,196 @@ export const ArchitectureFlow: React.FC = () => {
         </div>
       </div>
 
-      {/* 3-Teammate Defense Division */}
+      {/* 5-Member Real Team Roster & Tested Findings */}
       <div className="space-y-4">
         <div>
-          <h3 className="text-lg font-bold text-[var(--gb-fg0)]">
-            Recommended 3-Person Defense Split
+          <h3 className="text-lg sm:text-xl font-bold text-[var(--gb-fg0)]">
+            Team File Ownership &amp; Panelist Traps (5 Members)
           </h3>
           <p className="text-sm text-[var(--gb-fg-muted)]">
-            Divide the presentation cleanly so every teammate understands the entire system while owning specific files deeply.
+            Every teammate owns a clear slice of <code className="font-mono">src/student/</code> and knows the exact honest answer to the toughest question on their file.
           </p>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {TEAM_ROLES.map((role, index) => {
-            const accentVars = ['var(--gb-green)', 'var(--gb-aqua)', 'var(--gb-orange)'];
+            const accentVars = [
+              'var(--gb-aqua)',
+              'var(--gb-green)',
+              'var(--gb-red)',
+              'var(--gb-orange)',
+              'var(--gb-purple)',
+            ];
             const accent = accentVars[index % accentVars.length];
             return (
               <div key={role.member} className="gb-card rounded-lg p-5 flex flex-col justify-between space-y-4">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="font-bold" style={{ color: accent }}>
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                    <span className="font-bold text-sm" style={{ color: accent }}>
                       {role.member}
                     </span>
-                    <span className="text-[var(--gb-fg-muted)]">
+                    <span className="text-[var(--gb-fg-muted)] truncate">
                       {role.filesOwned.join(' · ')}
                     </span>
                   </div>
-                  <h4 className="text-base font-bold text-[var(--gb-fg0)]">{role.focus}</h4>
-                  <ul className="space-y-2 pt-1">
-                    {role.keySlidePoints.map((pt) => (
-                      <li key={pt} className="text-xs sm:text-sm text-[var(--gb-fg)] leading-relaxed flex gap-2">
-                        <span className="font-mono font-bold shrink-0" style={{ color: accent }}>
-                          →
-                        </span>
-                        <span>{pt}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <h4 className="text-base font-bold text-[var(--gb-fg0)] leading-snug">{role.focus}</h4>
+                  <div className="pt-2 border-t border-[var(--gb-bg2)] space-y-1.5">
+                    <div className="text-xs font-mono font-semibold text-[var(--gb-yellow)]">
+                      Likely Question: {role.defenseQuestion}
+                    </div>
+                    <p className="text-xs sm:text-sm text-[var(--gb-fg)] leading-relaxed">
+                      {role.testedFinding}
+                    </p>
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
+      </div>
+
+      {/* Tabbed Engine Contracts, 7 Base Cases, Actions & Scoring Reference */}
+      <div className="gb-card rounded-lg p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[var(--gb-bg2)] pb-4">
+          <div>
+            <h3 className="text-lg font-bold text-[var(--gb-fg0)]">
+              Engine Rules, Contracts &amp; 7 Benchmark Cases
+            </h3>
+            <p className="text-xs text-[var(--gb-fg-muted)]">
+              Quick lookup tables matching <code className="font-mono">src.api</code> and the Workbench scoring system.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setRefTab('contracts')}
+              className={`px-3 py-1.5 rounded font-mono text-xs cursor-pointer border transition-colors whitespace-nowrap ${
+                refTab === 'contracts'
+                  ? 'bg-[var(--gb-bg1)] border-[var(--gb-orange)] text-[var(--gb-orange)] font-semibold'
+                  : 'bg-[var(--gb-bg0-h)] border-[var(--gb-bg2)] text-[var(--gb-fg-muted)] hover:text-[var(--gb-fg0)]'
+              }`}
+            >
+              6 API Contracts
+            </button>
+            <button
+              type="button"
+              onClick={() => setRefTab('cases')}
+              className={`px-3 py-1.5 rounded font-mono text-xs cursor-pointer border transition-colors whitespace-nowrap ${
+                refTab === 'cases'
+                  ? 'bg-[var(--gb-bg1)] border-[var(--gb-orange)] text-[var(--gb-orange)] font-semibold'
+                  : 'bg-[var(--gb-bg0-h)] border-[var(--gb-bg2)] text-[var(--gb-fg-muted)] hover:text-[var(--gb-fg0)]'
+              }`}
+            >
+              7 Base Cases
+            </button>
+            <button
+              type="button"
+              onClick={() => setRefTab('actions')}
+              className={`px-3 py-1.5 rounded font-mono text-xs cursor-pointer border transition-colors whitespace-nowrap ${
+                refTab === 'actions'
+                  ? 'bg-[var(--gb-bg1)] border-[var(--gb-orange)] text-[var(--gb-orange)] font-semibold'
+                  : 'bg-[var(--gb-bg0-h)] border-[var(--gb-bg2)] text-[var(--gb-fg-muted)] hover:text-[var(--gb-fg0)]'
+              }`}
+            >
+              Actions &amp; Scoring
+            </button>
+          </div>
+        </div>
+
+        {refTab === 'contracts' && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-[var(--gb-bg2)] font-mono text-xs text-[var(--gb-fg-muted)]">
+                  <th className="py-2.5 pr-4">src.api Protocol</th>
+                  <th className="py-2.5 pr-4">Student Implementation</th>
+                  <th className="py-2.5">Required Signature / Fields</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--gb-bg2)]">
+                {API_CONTRACTS.map((row) => (
+                  <tr key={row.protocol}>
+                    <td className="py-2.5 pr-4 font-mono font-semibold text-[var(--gb-aqua)]">
+                      {row.protocol}
+                    </td>
+                    <td className="py-2.5 pr-4 font-mono text-[var(--gb-yellow)]">
+                      {row.studentClass}
+                    </td>
+                    <td className="py-2.5 text-[var(--gb-fg)]">{row.requirement}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {refTab === 'cases' && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-[var(--gb-bg2)] font-mono text-xs text-[var(--gb-fg-muted)]">
+                  <th className="py-2.5 pr-4">Case</th>
+                  <th className="py-2.5 pr-4">What It Tests</th>
+                  <th className="py-2.5">How controller.py Handles It</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--gb-bg2)]">
+                {BASE_CASES.map((row) => (
+                  <tr key={row.caseNum}>
+                    <td className="py-2.5 pr-4 font-mono font-bold text-[var(--gb-orange)] whitespace-nowrap">
+                      Case {row.caseNum} · {row.title}
+                    </td>
+                    <td className="py-2.5 pr-4 text-[var(--gb-fg)]">{row.goal}</td>
+                    <td className="py-2.5 text-[var(--gb-fg0)]">{row.howCodeHandlesIt}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {refTab === 'actions' && (
+          <div className="space-y-4">
+            <div className="p-4 rounded-md bg-[var(--gb-bg1)] border border-[var(--gb-bg2)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs sm:text-sm">
+              <div className="font-mono font-semibold text-[var(--gb-fg0)]">
+                Scoring Formula:{' '}
+                <span className="text-[var(--gb-green)]">
+                  Final = artifact_points − 5 × max(0, total_cost − baseline_cost)
+                </span>
+              </div>
+              <div className="font-mono text-xs text-[var(--gb-fg-muted)]">
+                Total Cost = accepted actions + enemy encounter penalties
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--gb-bg2)] font-mono text-xs text-[var(--gb-fg-muted)]">
+                    <th className="py-2.5 pr-4">Action</th>
+                    <th className="py-2.5 pr-4">Runtime Effect</th>
+                    <th className="py-2.5">Target ID</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--gb-bg2)]">
+                  {ACTIONS_REFERENCE.map((row) => (
+                    <tr key={row.name}>
+                      <td
+                        className={`py-2.5 pr-4 font-mono font-semibold whitespace-nowrap ${
+                          row.target === 'Disabled' ? 'text-[var(--gb-red)]' : 'text-[var(--gb-aqua)]'
+                        }`}
+                      >
+                        {row.name}
+                      </td>
+                      <td className="py-2.5 pr-4 text-[var(--gb-fg)]">{row.effect}</td>
+                      <td className="py-2.5 font-mono text-[var(--gb-yellow)]">{row.target}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

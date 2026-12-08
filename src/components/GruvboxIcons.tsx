@@ -99,3 +99,98 @@ export const MoonThemeIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) =>
     />
   </svg>
 );
+
+export const GameExplorerSprite: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+  <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+    {/* Backpack */}
+    <rect x="4" y="13" width="5" height="10" rx="2" fill="#b57614" stroke="#1d2021" strokeWidth="1.6" />
+    {/* Hood & Cape */}
+    <path
+      d="M8 13C8 8 11.5 5 16 5C20.5 5 24 8 24 13V25C24 26.1 23.1 27 22 27H10C8.9 27 8 26.1 8 25V13Z"
+      fill="#79740e"
+      stroke="#1d2021"
+      strokeWidth="1.8"
+    />
+    {/* Face Visor */}
+    <rect x="10.5" y="10.5" width="11" height="7" rx="2.5" fill="#fbf1c7" stroke="#1d2021" strokeWidth="1.5" />
+    {/* Eyes */}
+    <circle cx="13.8" cy="14" r="1.4" fill="#1d2021" />
+    <circle cx="18.2" cy="14" r="1.4" fill="#1d2021" />
+    {/* Explorer Belt & Buckle */}
+    <rect x="8.5" y="20" width="15" height="3" fill="#3c3836" />
+    <rect x="14.2" y="19.6" width="3.6" height="3.8" rx="0.6" fill="#fabd2f" stroke="#1d2021" strokeWidth="1" />
+    {/* Torch / Lantern */}
+    <circle cx="25.5" cy="18.5" r="2.6" fill="#fabd2f" stroke="#af3a03" strokeWidth="1.4" />
+  </svg>
+);
+
+export const GameEnemySprite: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+  <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+    {/* Horns */}
+    <path d="M9 10L6 5L12 8" fill="#fabd2f" stroke="#1d2021" strokeWidth="1.5" strokeLinejoin="round" />
+    <path d="M23 10L26 5L20 8" fill="#fabd2f" stroke="#1d2021" strokeWidth="1.5" strokeLinejoin="round" />
+    {/* Body */}
+    <rect x="7" y="8" width="18" height="18" rx="4" fill="#cc241d" stroke="#1d2021" strokeWidth="1.8" />
+    {/* Angry Brow */}
+    <path d="M10.5 13L14.5 14.8M21.5 13L17.5 14.8" stroke="#1d2021" strokeWidth="1.8" strokeLinecap="round" />
+    {/* Glowing Eyes */}
+    <circle cx="12.5" cy="16" r="1.5" fill="#fbf1c7" />
+    <circle cx="19.5" cy="16" r="1.5" fill="#fbf1c7" />
+    {/* Fangs */}
+    <path d="M11.5 21H20.5" stroke="#1d2021" strokeWidth="1.6" strokeLinecap="round" />
+    <path d="M13 21L14 19L15 21M17 21L18 19L19 21" fill="#fbf1c7" />
+    {/* Sword */}
+    <path d="M26 11L29 8M25 14L28 19" stroke="#d5c4a1" strokeWidth="2" strokeLinecap="round" />
+  </svg>
+);
+
+export const GamePatrolSprite: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+  <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+    {/* Knight Helmet */}
+    <path
+      d="M9 12C9 7.6 12.1 4.5 16 4.5C19.9 4.5 23 7.6 23 12V25C23 26.1 22.1 27 21 27H11C9.9 27 9 26.1 9 25V12Z"
+      fill="#8f3f71"
+      stroke="#1d2021"
+      strokeWidth="1.8"
+    />
+    {/* Plume */}
+    <path d="M16 4.5C16 2.5 19 2 20.5 3.5" stroke="#fe8019" strokeWidth="2.2" strokeLinecap="round" />
+    {/* Armor Visor Slit */}
+    <rect x="11" y="11.5" width="10" height="4" rx="1" fill="#1d2021" />
+    <circle cx="13.5" cy="13.5" r="1" fill="#fe8019" />
+    <circle cx="18.5" cy="13.5" r="1" fill="#fe8019" />
+    {/* Spear */}
+    <path d="M26.5 6V26" stroke="#d5c4a1" strokeWidth="2" strokeLinecap="round" />
+    <path d="M26.5 4L24.5 8H28.5L26.5 4Z" fill="#fabd2f" stroke="#1d2021" strokeWidth="1" />
+  </svg>
+);
+
+export const GameCoinSprite: React.FC<IconProps> = ({ className = 'w-7 h-7' }) => (
+  <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+    {/* Outer Coin Rim */}
+    <circle cx="16" cy="16" r="11" fill="#fabd2f" stroke="#af3a03" strokeWidth="2" />
+    {/* Inner Stamped Ring */}
+    <circle cx="16" cy="16" r="7.5" fill="#d79921" stroke="#fbf1c7" strokeWidth="1.2" strokeOpacity="0.8" />
+    {/* Gem / Star Emblem */}
+    <path d="M16 10.5L18.2 15.8L16 21.5L13.8 15.8L16 10.5Z" fill="#fbf1c7" />
+  </svg>
+);
+
+export const GameExitPortalSprite: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+  <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+    <path
+      d="M7 27V13C7 8 11 4.5 16 4.5C21 4.5 25 8 25 13V27H7Z"
+      fill="#427b58"
+      stroke="#1d2021"
+      strokeWidth="1.8"
+    />
+    <path
+      d="M10.5 27V14C10.5 10.8 13 8.5 16 8.5C19 8.5 21.5 10.8 21.5 14V27"
+      fill="#8ec07c"
+      stroke="#fbf1c7"
+      strokeWidth="1.3"
+    />
+    <circle cx="18.8" cy="18.5" r="1.4" fill="#1d2021" />
+  </svg>
+);
+

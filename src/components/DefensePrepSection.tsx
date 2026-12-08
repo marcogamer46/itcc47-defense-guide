@@ -1,8 +1,25 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, RotateCcw, Search, XCircle } from 'lucide-react';
-import { DEFENSE_QA, DefenseQA, QUIZ_QUESTIONS } from '../data/defensePrep';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  RotateCcw,
+  Search,
+  Shuffle,
+  XCircle,
+} from 'lucide-react';
+import {
+  DEFENSE_QA,
+  DefenseQA,
+  HOTS_QUESTIONS,
+  HotsQuestion,
+  QUIZ_QUESTIONS,
+  WEAK_SPOTS,
+} from '../data/defensePrep';
 
 type CategoryFilter = 'All' | DefenseQA['category'];
+type HotsFilter = 'All' | HotsQuestion['level'];
 
 const CATEGORIES: CategoryFilter[] = [
   'All',
@@ -12,10 +29,17 @@ const CATEGORIES: CategoryFilter[] = [
   'Edge Cases & Trade-offs',
 ];
 
+const HOTS_LEVELS: HotsFilter[] = ['All', 'Analyze', 'Evaluate', 'Create'];
+
 export const DefensePrepSection: React.FC = () => {
   const [category, setCategory] = useState<CategoryFilter>('All');
   const [query, setQuery] = useState<string>('');
   const [openQaIds, setOpenQaIds] = useState<Record<string, boolean>>({ 'qa-1': true, 'qa-6': true });
+
+  // Weak spots & HOTS state
+  const [hotsFilter, setHotsFilter] = useState<HotsFilter>('All');
+  const [openHotsIds, setOpenHotsIds] = useState<Record<string, boolean>>({ 'hots-1': true });
+  const [highlightedHotsId, setHighlightedHotsId] = useState<string | null>(null);
 
   // Quiz state
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -35,8 +59,29 @@ export const DefensePrepSection: React.FC = () => {
     });
   }, [category, query]);
 
+  const filteredHots = useMemo(() => {
+    if (hotsFilter === 'All') return HOTS_QUESTIONS;
+    return HOTS_QUESTIONS.filter((h) => h.level === hotsFilter);
+  }, [hotsFilter]);
+
   const toggleQa = (id: string) => {
     setOpenQaIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleHots = (id: string) => {
+    setOpenHotsIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const askRandomHots = () => {
+    if (filteredHots.length === 0) return;
+    const pool = filteredHots;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    setHighlightedHotsId(pick.id);
+    setOpenHotsIds((prev) => ({ ...prev, [pick.id]: true }));
+    const el = document.getElementById(pick.id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
   };
 
   const currentQuestion = QUIZ_QUESTIONS[quizIndex];
@@ -45,8 +90,44 @@ export const DefensePrepSection: React.FC = () => {
   const correctCount = QUIZ_QUESTIONS.filter((q) => answers[q.id] === q.correctIndex).length;
 
   return (
-    <section id="defense" className="space-y-10">
-      {/* Part A: Panelist Q&A Bank */}
+    <section id="defense" className="space-y-12">
+      {/* Part A: Honest Weak Spots Tested Before Defense */}
+      <div className="space-y-4">
+        <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p className="text-xs font-mono uppercase tracking-wider text-[var(--gb-red)] font-semibold">
+              Tested Code Audit
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-bold text-[var(--gb-fg0)] mt-1">
+              6 Honest Weak Spots to Know Before Defense
+            </h2>
+          </div>
+          <p className="text-sm text-[var(--gb-fg-muted)] max-w-md">
+            Panelists love probing edge cases. Knowing where your own code trades off optimality or validation speed shows true mastery.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {WEAK_SPOTS.map((ws) => (
+            <div key={ws.id} className="gb-card rounded-lg p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                <span className="flex items-center gap-1.5 font-bold" style={{ color: ws.severity === 'High' ? 'var(--gb-red)' : 'var(--gb-yellow)' }}>
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  {ws.severity} Priority
+                </span>
+                <span className="text-[var(--gb-fg-muted)]">Defense Caveat</span>
+              </div>
+              <h3 className="text-base font-bold text-[var(--gb-fg0)]">{ws.title}</h3>
+              <p className="text-xs sm:text-sm text-[var(--gb-fg)] leading-relaxed">{ws.finding}</p>
+              <div className="pt-2 border-t border-[var(--gb-bg2)] text-xs sm:text-sm text-[var(--gb-green)] leading-relaxed">
+                <strong>How to defend / fix:</strong> {ws.howToAnswerOrFix}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Part B: Panelist Q&A Bank */}
       <div className="space-y-5">
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div>
@@ -54,7 +135,7 @@ export const DefensePrepSection: React.FC = () => {
               Panelist Q&amp;A Handbook
             </p>
             <h2 className="text-2xl sm:text-3xl font-bold text-[var(--gb-fg0)] mt-1">
-              Questions Instructors Ask &amp; Exact Answers
+              Core Questions &amp; Exact Technical Proofs
             </h2>
           </div>
 
@@ -148,7 +229,91 @@ export const DefensePrepSection: React.FC = () => {
         </div>
       </div>
 
-      {/* Part B: Interactive Defense Readiness Quiz */}
+      {/* Part C: 19 HOTS Defense Questions */}
+      <div className="gb-card rounded-lg p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[var(--gb-bg2)] pb-4">
+          <div>
+            <p className="text-xs font-mono uppercase tracking-wider text-[var(--gb-purple)] font-semibold">
+              Higher-Order Thinking (HOTS) Bank
+            </p>
+            <h3 className="text-xl font-bold text-[var(--gb-fg0)] mt-0.5">
+              19 Hard Panelist Questions ({HOTS_QUESTIONS.length} Total)
+            </h3>
+          </div>
+
+          <button
+            type="button"
+            onClick={askRandomHots}
+            className="px-3.5 py-2 rounded font-mono text-xs font-bold bg-[var(--gb-purple)] text-[#1d2021] hover:opacity-90 cursor-pointer flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto"
+          >
+            <Shuffle className="w-3.5 h-3.5" />
+            <span>Ask Me a Random Question</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {HOTS_LEVELS.map((lvl) => {
+            const active = hotsFilter === lvl;
+            return (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => setHotsFilter(lvl)}
+                className={`px-3 py-1.5 rounded text-xs font-mono cursor-pointer border transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[var(--gb-bg1)] border-[var(--gb-purple)] text-[var(--gb-purple)] font-semibold'
+                    : 'bg-[var(--gb-bg0-h)] border-[var(--gb-bg2)] text-[var(--gb-fg-muted)] hover:text-[var(--gb-fg0)]'
+                }`}
+              >
+                {lvl}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="space-y-2.5">
+          {filteredHots.map((h) => {
+            const isOpen = !!openHotsIds[h.id];
+            const isPicked = highlightedHotsId === h.id;
+            return (
+              <div
+                key={h.id}
+                id={h.id}
+                className={`gb-card-hard rounded-md overflow-hidden transition-colors ${
+                  isPicked ? 'ring-2 ring-[var(--gb-purple)]' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => toggleHots(h.id)}
+                  className="w-full text-left p-4 flex items-start justify-between gap-3 cursor-pointer hover:bg-[var(--gb-bg1)]/40"
+                >
+                  <div className="space-y-1">
+                    <div className="text-xs font-mono text-[var(--gb-purple)] font-semibold">
+                      {h.level}
+                    </div>
+                    <div className="text-sm sm:text-base font-bold text-[var(--gb-fg0)]">
+                      {h.question}
+                    </div>
+                  </div>
+                  {isOpen ? (
+                    <ChevronUp className="w-4 h-4 text-[var(--gb-purple)] shrink-0 mt-1" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-[var(--gb-fg-muted)] shrink-0 mt-1" />
+                  )}
+                </button>
+                {isOpen && (
+                  <div className="px-4 pb-4 pt-2 border-t border-[var(--gb-bg2)] text-xs sm:text-sm text-[var(--gb-fg)] leading-relaxed bg-[var(--gb-bg0-s)]">
+                    {h.answer}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Part D: Interactive Defense Readiness Quiz */}
       <div id="quiz" className="gb-card rounded-lg p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[var(--gb-bg2)] pb-4">
           <div>

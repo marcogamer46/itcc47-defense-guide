@@ -11,7 +11,42 @@ export interface TeamRoleSplit {
   member: string;
   focus: string;
   filesOwned: string[];
-  keySlidePoints: string[];
+  defenseQuestion: string;
+  testedFinding: string;
+}
+
+export interface WeakSpot {
+  id: string;
+  title: string;
+  severity: 'High' | 'Medium';
+  finding: string;
+  howToAnswerOrFix: string;
+}
+
+export interface HotsQuestion {
+  id: string;
+  level: 'Analyze' | 'Evaluate' | 'Create';
+  question: string;
+  answer: string;
+}
+
+export interface ApiContractRow {
+  protocol: string;
+  studentClass: string;
+  requirement: string;
+}
+
+export interface BaseCaseRow {
+  caseNum: number;
+  title: string;
+  goal: string;
+  howCodeHandlesIt: string;
+}
+
+export interface ActionRow {
+  name: string;
+  effect: string;
+  target: string;
 }
 
 export interface QuizQuestion {
@@ -25,34 +60,348 @@ export interface QuizQuestion {
 
 export const TEAM_ROLES: TeamRoleSplit[] = [
   {
-    member: 'Teammate 1',
-    focus: 'System Architecture, API Contracts & Entity Validation',
-    filesOwned: ['character.py', 'artifact.py', 'enemy.py'],
-    keySlidePoints: [
-      'Explain the boundary between src/student (our code) and src/api (immutable engine contracts).',
-      'Show why Character, Artifact, and Enemy validate immediately via *Definition wrappers instead of storing mutable HP or positions.',
-      'Walk through one WorldSnapshot -> WorldAction -> next WorldSnapshot turn tick.',
-    ],
+    member: 'Gonzaga',
+    focus: 'Map Geometry, Seeded RNG & Tree Invariants',
+    filesOwned: ['terrain_generator.py'],
+    defenseQuestion: 'What happens with an impossible terrain request?',
+    testedFinding:
+      'A 6-tile straight path in a 5×5 grid raises ValueError; a 9-tile tree in 3×3 silently stops at 7 tiles with no branch. Better long-term fix: raise GenerationFailure explicitly.',
   },
   {
-    member: 'Teammate 2',
-    focus: 'Procedural Generation, Determinism & Tree Invariants',
-    filesOwned: ['terrain_generator.py', 'level_generator.py'],
-    keySlidePoints: [
-      'Explain why local `random.Random(seed)` guarantees identical maps across fresh instances.',
-      'Show the Topic 6 Tree invariant (`len(connections) == 1`) in `_grow_tree` and `_has_branch` (degree >= 3).',
-      'Explain Dependency Injection in `LevelGenerator.__init__` and why enemies never spawn on `start`.',
-    ],
+    member: 'Rafak',
+    focus: 'Dependency Injection, Endpoints & Entity Spawning',
+    filesOwned: ['level_generator.py'],
+    defenseQuestion: 'Does every exit strictly respect the route move bounds?',
+    testedFinding:
+      'On 7×7 trees with 6–10 move bounds, 27 out of 200 seeds exceeded the actual shortest-path move bounds because `_pick_endpoints` checks Manhattan distance rather than BFS path length.',
   },
   {
-    member: 'Teammate 3',
-    focus: 'Dijkstra State-Space Search, Patrol Timing & Scoring',
+    member: 'Oepena',
+    focus: 'Static Blockers (Enemies) & Collectible Rewards',
+    filesOwned: ['enemy.py', 'artifact.py'],
+    defenseQuestion: 'Why validate through src.api definitions and expose only getters?',
+    testedFinding:
+      'Invalid data (blank IDs, negative values, negative penalties) fails immediately at construction, keeping one canonical rule source with zero public setters.',
+  },
+  {
+    member: 'Batoy',
+    focus: 'Weighted Dijkstra State-Space Planner & Patrol Timing',
     filesOwned: ['controller.py'],
-    keySlidePoints: [
-      'Explain why unweighted BFS fails Case 7 (4 actions + 6 penalty = 10 vs 9-step outer detour = 9).',
-      'Break down the 3-tuple state `(position, turn, defeated)` and link it to Module 7 Sec 10 `(room, has_key)`.',
-      'Explain modulo patrol prediction `(initial_phase + turn) % period` and checking BOTH `patrol_now` and `patrol_next`.',
-    ],
+    defenseQuestion: 'Does your agent go out of its way to grab high-value artifacts?',
+    testedFinding:
+      'No — `_plan` only optimizes reaching the exit. It skips a 20-point artifact even 1 row off the path (and if an artifact sits on the exit tile itself, `EXIT` priority runs first).',
+  },
+  {
+    member: 'Sanchez',
+    focus: 'Immutable Explorer Identity & Engine Integration',
+    filesOwned: ['character.py', 'src.api integration'],
+    defenseQuestion: 'Why is position not stored inside the Character class?',
+    testedFinding:
+      '`WorldSnapshot.agent_position` is the single source of truth each turn, preventing duplicate stale coordinates from going out of sync.',
+  },
+];
+
+export const API_CONTRACTS: ApiContractRow[] = [
+  {
+    protocol: 'CharacterContract',
+    studentClass: 'Character(agent_id)',
+    requirement: 'Read-only agent_id: str',
+  },
+  {
+    protocol: 'ArtifactContract',
+    studentClass: 'Artifact(artifact_id, position, value)',
+    requirement: 'Read-only artifact_id, position: Position, value: int (>= 0)',
+  },
+  {
+    protocol: 'EnemyContract',
+    studentClass: 'Enemy(enemy_id, position, encounter_penalty)',
+    requirement: 'Read-only enemy_id, position: Position, encounter_penalty: int (>= 0)',
+  },
+  {
+    protocol: 'AgentControllerContract',
+    studentClass: 'AgentController()',
+    requirement: 'choose_action(self, state: WorldSnapshot, agent_id: str) -> WorldAction',
+  },
+  {
+    protocol: 'TerrainGeneratorContract',
+    studentClass: 'TerrainGenerator()',
+    requirement: 'generate_terrain(self, specification: TerrainGenerationSpec, seed: int) -> Terrain',
+  },
+  {
+    protocol: 'LevelGeneratorContract',
+    studentClass: 'LevelGenerator(terrain_generator)',
+    requirement: 'generate_level(self, specification: LevelSpecification, seed: int) -> LevelDefinition',
+  },
+];
+
+export const BASE_CASES: BaseCaseRow[] = [
+  {
+    caseNum: 1,
+    title: 'Straight path',
+    goal: 'Walk to the exit and explicitly return EXIT without overshooting.',
+    howCodeHandlesIt: 'Dijkstra walks straight to exit; choose_action returns EXIT once on state.level.exit.',
+  },
+  {
+    caseNum: 2,
+    title: 'Bent path',
+    goal: 'Turn corners dynamically using coordinates instead of a fixed direction.',
+    howCodeHandlesIt: 'Recomputing from state.agent_position each callback handles every bend naturally.',
+  },
+  {
+    caseNum: 3,
+    title: 'Path with artifacts',
+    goal: 'Return COLLECT with artifact_id while standing on it (walking onto it does not collect).',
+    howCodeHandlesIt: 'Priority 2 in choose_action checks collected_artifact_ids and emits COLLECT.',
+  },
+  {
+    caseNum: 4,
+    title: 'Bent path with artifacts',
+    goal: 'Collect along a bend without losing your place in the route.',
+    howCodeHandlesIt: 'Collects on the reward tile, then resumes Dijkstra from the current state next turn.',
+  },
+  {
+    caseNum: 5,
+    title: 'Cyclic path',
+    goal: 'Avoid endless loops while permitting valid backtracking.',
+    howCodeHandlesIt: 'State tuple (position, turn, defeated) strictly increases turn up to limit.',
+  },
+  {
+    caseNum: 6,
+    title: 'Path with an enemy',
+    goal: 'Stop adjacent, ENGAGE enemy_id (+1 action + penalty), then step onto cleared tile.',
+    howCodeHandlesIt: '_plan weights ENGAGE edges by 1 + encounter_penalty and updates defeated frozenset.',
+  },
+  {
+    caseNum: 7,
+    title: 'Enemy vs longer clear route',
+    goal: 'Compare total cost (actions + penalty) rather than hop count alone.',
+    howCodeHandlesIt: 'Dijkstra picks the 9-cost outer clear route over the 10-cost enemy shortcut.',
+  },
+];
+
+export const ACTIONS_REFERENCE: ActionRow[] = [
+  {
+    name: 'MOVE_NORTH / SOUTH / WEST / EAST',
+    effect: 'Move 1 tile if in-bounds floor and unoccupied by undefeated enemy at action start.',
+    target: 'None',
+  },
+  {
+    name: 'COLLECT',
+    effect: 'Collect artifact on current tile once (+1 action, stay in place).',
+    target: 'artifact_id',
+  },
+  {
+    name: 'ENGAGE',
+    effect: 'Defeat adjacent static enemy once (+1 action + encounter_penalty, stay in place).',
+    target: 'enemy_id',
+  },
+  {
+    name: 'WAIT',
+    effect: 'Consume 1 turn without moving (still vulnerable if a patrol steps onto your tile).',
+    target: 'None',
+  },
+  {
+    name: 'EXIT',
+    effect: 'Complete attempt while standing on exit (counts as 1 action; completes before patrol step).',
+    target: 'None',
+  },
+  {
+    name: 'INTERACT',
+    effect: 'Present in enum but disabled in public rules — never return it (illegal action terminates run).',
+    target: 'Disabled',
+  },
+];
+
+export const WEAK_SPOTS: WeakSpot[] = [
+  {
+    id: 'ws-1',
+    title: 'Planner does not detour for off-route artifacts',
+    severity: 'High',
+    finding:
+      '`_plan` checks only `position == state.level.exit` and never puts `collected_artifact_ids` inside the Dijkstra state. A 20-pt artifact 1 tile off the path (or even sitting on the exit tile) is skipped.',
+    howToAnswerOrFix:
+      'State honestly that `_plan` optimizes exit cost, not maximum score. Fix: include `collected` in state `(position, turn, defeated, collected)` and optimize `reward - 5 * cost`.',
+  },
+  {
+    id: 'ws-2',
+    title: 'Manhattan distance vs actual BFS route length in LevelGenerator',
+    severity: 'High',
+    finding:
+      'On winding `BRANCHING_TREE` maps, Manhattan distance underestimates true walking steps. Testing 200 seeds on 7×7 trees (bounds 6–10) showed 27 seeds exceeded `max_route_moves`.',
+    howToAnswerOrFix:
+      'Acknowledge this trade-off and explain the clean repair: run a quick BFS from `start` inside `_pick_endpoints` to measure exact shortest-path steps.',
+  },
+  {
+    id: 'ws-3',
+    title: 'Impossible terrain specs fail silently or raise ValueError',
+    severity: 'Medium',
+    finding:
+      'A 6-tile straight path in a 5×5 grid raises `ValueError` (`randrange` empty range), while a 9-tile tree in 3×3 stops at 7 tiles with no degree-3 branch instead of raising `GenerationFailure`.',
+    howToAnswerOrFix:
+      'Explain we can validate feasibility up front and raise `src.api.GenerationFailure` when target open count or branch count cannot be satisfied.',
+  },
+  {
+    id: 'ws-4',
+    title: 'Exponential 2^k scaling with many static enemies',
+    severity: 'Medium',
+    finding:
+      'With `C` floor cells, `T` turn limit, and `k` static enemies, worst-case state count is `V = C · T · 2^k`. At `k = 20`, `2^k` reaches ~1,000,000 combinations per cell and turn.',
+    howToAnswerOrFix:
+      'Defend it clearly: `k` is small in puzzle maps, and for large `k` you can track only enemies actually blocking corridors or prune dominated states.',
+  },
+  {
+    id: 'ws-5',
+    title: 'Confirm live scoring formula in Workbench before defense',
+    severity: 'Medium',
+    finding:
+      'The study guide cites `artifacts - (actions + penalties)`, whereas project docs cite `5-point deduction per excess cost unit` (`Final = artifact_points - 5 * (total_cost - baseline)`).',
+    howToAnswerOrFix:
+      'Check Help -> How points work on the live workbench before presenting, and note that `baseline_cost` and `zero_score_excess` come from `WorldSnapshot` (not computed by student code).',
+  },
+  {
+    id: 'ws-6',
+    title: 'Nine enum action types vs seven (never return INTERACT)',
+    severity: 'Medium',
+    finding:
+      'The `WorldActionType` enum actually defines 9 members (4 moves, COLLECT, INTERACT, ENGAGE, WAIT, EXIT), even though `INTERACT` is disabled in public rules.',
+    howToAnswerOrFix:
+      'Be accurate during defense: 8 usable public actions, 9 total enum members, and returning `INTERACT` or any bare string immediately terminates the run.',
+  },
+];
+
+export const HOTS_QUESTIONS: HotsQuestion[] = [
+  {
+    id: 'hots-1',
+    level: 'Analyze',
+    question: 'Why would BFS give a wrong answer in your world?',
+    answer:
+      'BFS only minimizes action count (hops). Because ENGAGE costs 1 action PLUS encounter_penalty, a path with fewer actions can have a much higher total cost than a longer clear detour.',
+  },
+  {
+    id: 'hots-2',
+    level: 'Analyze',
+    question: 'Why is position alone not enough as a search node?',
+    answer:
+      'Patrol safety depends on `turn`, and passable enemy tiles depend on `defeated`. Merging states by position alone either hides valid waiting/revisit routes or allows illegal moves.',
+  },
+  {
+    id: 'hots-3',
+    level: 'Analyze',
+    question: 'Your map has a cycle. Why does the search still terminate?',
+    answer:
+      'Every transition strictly increments `turn` by +1 up to `limit` (`deadline_turn` or `max_turns`). The turn cap guarantees a finite DAG of states even on cyclic floor plans.',
+  },
+  {
+    id: 'hots-4',
+    level: 'Analyze',
+    question: 'What happens if an uncollected artifact sits on the exit tile?',
+    answer:
+      'In `choose_action`, Priority 1 checks `position == state.level.exit` before Priority 2 (COLLECT), so the agent exits immediately and misses the artifact. Better fix: check COLLECT first if `artifact.value > deduction_rate`.',
+  },
+  {
+    id: 'hots-5',
+    level: 'Analyze',
+    question: 'Why check patrol cells for both this turn AND the next turn?',
+    answer:
+      'To avoid both stepping onto a patrol currently at a tile and moving/waiting onto a tile right as a patrol steps into it at `turn + 1`. It is slightly conservative against head-on swaps, ensuring zero collisions.',
+  },
+  {
+    id: 'hots-6',
+    level: 'Analyze',
+    question: 'Two heap entries tie on cost. How does Python heapq order them?',
+    answer:
+      'Python compares the state tuples `(position, turn, defeated)` lexicographically: `Position` (order=True), then `turn`, then `frozenset` subset comparison. Adding a numeric tie-breaker counter makes ordering even cleaner.',
+  },
+  {
+    id: 'hots-7',
+    level: 'Analyze',
+    question: 'Where is your helper code slower than it needs to be?',
+    answer:
+      'In `level_generator._degree_one`, checking `(row + dr, column + dc) in open_tiles` searches a Python list in O(n) per neighbor (O(n²) total). Converting `open_tiles` to a `set` drops it to O(n).',
+  },
+  {
+    id: 'hots-8',
+    level: 'Evaluate',
+    question: 'You replan from scratch every turn. Is that wasteful?',
+    answer:
+      'Yes, it repeats full Dijkstra searches every turn, trading CPU time for simplicity and resilience against unexpected state changes. Caching the full plan with invalidation would avoid duplicate work.',
+  },
+  {
+    id: 'hots-9',
+    level: 'Evaluate',
+    question: 'Would A* search be better than Dijkstra here?',
+    answer:
+      'In practice, yes: Manhattan distance is admissible and consistent (never overestimates cost since every move costs at least 1), so A* preserves optimality while exploring fewer tiles — though worst-case complexity remains the same.',
+  },
+  {
+    id: 'hots-10',
+    level: 'Evaluate',
+    question: 'Is your agent truly optimal?',
+    answer:
+      'It is optimal for minimum total cost (`actions + penalties`) to reach the exit within the turn limit. It is NOT optimal for maximum final score when profitable off-route artifacts exist.',
+  },
+  {
+    id: 'hots-11',
+    level: 'Evaluate',
+    question: 'What breaks if an enemy encounter_penalty were negative?',
+    answer:
+      'Dijkstra assumes once a state is popped from the min-heap, its cost can never be improved later. Negative edge weights violate that invariant, which is why `EnemyDefinition` enforces nonnegative penalties.',
+  },
+  {
+    id: 'hots-12',
+    level: 'Evaluate',
+    question: 'How would you prove TerrainGenerator is deterministic?',
+    answer:
+      'Instantiate two separate `TerrainGenerator()` objects, call `generate_terrain(spec, 42)` on both and assert identical `terrain_rows`, then confirm `generate_terrain(spec, 43)` produces a different grid.',
+  },
+  {
+    id: 'hots-13',
+    level: 'Evaluate',
+    question: 'Why use Dependency Injection in LevelGenerator instead of creating TerrainGenerator inside?',
+    answer:
+      'Because `LevelGenerator` depends on the `TerrainGeneratorContract` protocol. Injecting it lets tests pass a mock/reference terrain generator without modifying `level_generator.py`.',
+  },
+  {
+    id: 'hots-14',
+    level: 'Evaluate',
+    question: 'What happens if a level has 20 static enemies?',
+    answer:
+      '`frozenset` combinations explode to `2^20` (~1,048,576) per `(cell, turn)`! You would need state pruning, only tracking enemies near valid paths, or an A* heuristic.',
+  },
+  {
+    id: 'hots-15',
+    level: 'Evaluate',
+    question: 'How does `_grow_tree` guarantee zero cycles?',
+    answer:
+      'With `acyclic=True`, each newly opened cell touches `len(connections) == 1` already-open cell. Adding 1 vertex and 1 edge per step preserves the `|E| = |V| - 1` tree property.',
+  },
+  {
+    id: 'hots-16',
+    level: 'Create',
+    question: 'Redesign the search so the agent actively collects profitable artifacts.',
+    answer:
+      'Expand state to `(position, turn, defeated, collected)`. At `exit`, evaluate `sum(collected values) - deduction_rate * cost` instead of stopping at first pop. Never put negative rewards on edges inside Dijkstra — keep edge costs nonnegative! State space grows by `2^a` for `a` artifacts.',
+  },
+  {
+    id: 'hots-17',
+    level: 'Create',
+    question: 'If enemies started moving randomly instead of deterministic patrols, what changes?',
+    answer:
+      'Deterministic multi-turn schedules break. You must replan every turn from live `enemy_observations`, treat adjacent enemy tiles as high-risk/costly, or optimize expected cost (MDP / expectimax).',
+  },
+  {
+    id: 'hots-18',
+    level: 'Create',
+    question: 'Add mud tiles that cost 3 movement points. What changes in code?',
+    answer:
+      'Update terrain symbol rules (`is_traversable` + tile weight lookup) and change Dijkstra’s move transition from `cost + 1` to `cost + tile_weight(step)`. Dijkstra still works automatically; hop-count BFS breaks.',
+  },
+  {
+    id: 'hots-19',
+    level: 'Create',
+    question: 'Design a unit test proving the enemy-vs-detour comparison works.',
+    answer:
+      'Create a 2-path grid where the enemy route is 2 moves shorter than the clear outer detour. Assert: at `penalty = 0`, agent chooses ENGAGE; at `penalty = 6`, agent chooses detour; at `penalty = 1`, both tie at total cost 7.',
   },
 ];
 
@@ -64,7 +413,7 @@ export const DEFENSE_QA: DefenseQA[] = [
     shortAnswer:
       'Because our student entity classes only represent validated initial definitions; the game runtime owns all mutable world state and delivers it read-only via WorldSnapshot.',
     technicalProof:
-      'In GUIDE.md and API_REFERENCE.md, the runtime converts our classes via `to_*_definition` adapters into immutable records. Tracking position inside `Character` or `is_collected` inside `Artifact` would create stale state disconnected from `WorldSnapshot`.',
+      'The runtime converts our classes via `to_*_definition` adapters into immutable records. Tracking position inside `Character` or `is_collected` inside `Artifact` would create stale state disconnected from `WorldSnapshot`.',
     fileRef: 'character.py, artifact.py, enemy.py',
   },
   {
@@ -75,7 +424,7 @@ export const DEFENSE_QA: DefenseQA[] = [
       'To fail fast on invalid inputs (blank IDs, negative values/penalties, bad positions) using the canonical validation rules instead of silently clamping bad values.',
     technicalProof:
       'Lines 10–11 of character.py, artifact.py, and enemy.py invoke the `src.api` definition constructors immediately. That guarantees whitespace trimming and raises exceptions on negative `value` or `encounter_penalty` before any level runs.',
-    fileRef: 'character.py:8-11, artifact.py:8-14, enemy.py:8-14',
+    fileRef: 'character.py, artifact.py, enemy.py',
   },
   {
     id: 'qa-3',
@@ -104,7 +453,7 @@ export const DEFENSE_QA: DefenseQA[] = [
     shortAnswer:
       'To follow Dependency Injection so the workbench can swap in its own reference terrain generator to test our LevelGenerator independently.',
     technicalProof:
-      'GUIDE.md explicitly highlights the "Provided terrain generator" mode. `LevelGenerator` delegates to `self._generator.generate_terrain(...)` against `TerrainGeneratorContract`, keeping terrain geometry decoupled from endpoint and entity placement.',
+      'GUIDE.md highlights the "Provided terrain generator" mode. `LevelGenerator` delegates to `self._generator.generate_terrain(...)` against `TerrainGeneratorContract`, keeping terrain geometry decoupled from endpoint and entity placement.',
     fileRef: 'level_generator.py:13-15, 94',
   },
   {
@@ -144,7 +493,7 @@ export const DEFENSE_QA: DefenseQA[] = [
     shortAnswer:
       'Honest trade-off: `_plan` optimizes strictly for minimum exit cost, while `choose_action` opportunistically runs `COLLECT` whenever standing safely on an uncollected artifact along the way.',
     technicalProof:
-      'In `controller.py:121-125`, if an uncollected artifact is on `state.agent_position` and no patrol lands there at `turn + 1`, `choose_action` collects it (+1 action). It does NOT search for off-route detours where `artifact.value > extra_detour_steps * deduction_rate`, which is a clean extension opportunity if asked by panelists!',
+      'In `controller.py:121-125`, if an uncollected artifact is on `state.agent_position` and no patrol lands there at `turn + 1`, `choose_action` collects it (+1 action). It does NOT search for off-route detours where `artifact.value > extra_detour_steps * deduction_rate`.',
     fileRef: 'controller.py:113-130',
   },
   {
