@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, Check, Sparkles } from 'lucide-react';
-import { TEAM_ROLES } from '../data/defensePrep';
+import { SHARED_STUDY_PILLARS } from '../data/defensePrep';
 import {
   ArtifactGemIcon,
   DijkstraGraphIcon,
@@ -83,16 +83,16 @@ const QUICK_SCRIPTS = [
     a: 'Every turn moves patrols by 1 step in a loop (`% len`). Before stepping onto a tile, we check that no patrol is there NOW or NEXT turn.',
   },
   {
-    q: '"Why are Character/Artifact/Enemy classes so short?"',
-    a: 'The engine owns movement and points. Our 3 classes simply validate inputs through `src.api` definitions so bad data fails immediately.',
+    q: '"Can you walk onto an enemy tile directly?"',
+    a: 'No! In the real engine, walking onto an enemy tile is rejected. You must stop beside the enemy, send `ENGAGE` (paying +1 action + penalty), and move through next turn.',
   },
   {
     q: '"How do you make sure the same seed gives the same map?"',
     a: 'We create a local `random.Random(seed)` inside the function instead of using Python’s global random generator.',
   },
   {
-    q: '"Why doesn’t the player stop automatically on the Exit?"',
-    a: 'By game rules, standing on Exit is not enough — `choose_action` must explicitly return `EXIT` on that turn.',
+    q: '"Why doesn’t the player stop automatically on the Exit or pick up Coins?"',
+    a: 'Standing on a Coin or Exit does nothing automatically — `choose_action` must explicitly return `COLLECT` or `EXIT` on that turn.',
   },
 ];
 
@@ -173,19 +173,19 @@ export const KissModeView: React.FC<KissModeViewProps> = ({
             Keep It Stupid Simple · 60-Second Defense Cheat Sheet
           </div>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-[var(--gb-fg0)] leading-tight">
-            Zero Jargon. Just How Our Project Works.
+            Zero Jargon. Everyone Understands the Whole Game.
           </h1>
           <p className="text-base text-[var(--gb-fg)] leading-relaxed">
             Our whole codebase does <strong>two jobs</strong>: (1) build a grid maze from a seed
             number, and (2) steer a little explorer to pick up coins and reach the exit for the
-            lowest possible cost without bumping into enemies or guards.
+            lowest possible cost without bumping into enemies or patrols.
           </p>
           <div className="pt-2 flex flex-wrap items-center gap-3 text-xs font-mono text-[var(--gb-fg-muted)]">
-            <span className="text-[var(--gb-green)] font-semibold">4 Simple Blocks</span>
+            <span className="text-[var(--gb-green)] font-semibold">4 File Summaries</span>
             <span>·</span>
-            <span className="text-[var(--gb-red)] font-semibold">Live Enemy &amp; Coin Mini-Lab</span>
+            <span className="text-[var(--gb-red)] font-semibold">Enemy &amp; Coin Mini-Lab</span>
             <span>·</span>
-            <span className="text-[var(--gb-aqua)] font-semibold">5 Team Assignments</span>
+            <span className="text-[var(--gb-aqua)] font-semibold">5 Shared Rules Everyone Needs</span>
           </div>
         </section>
 
@@ -276,7 +276,7 @@ export const KissModeView: React.FC<KissModeViewProps> = ({
 
               <div className="grid grid-cols-2 gap-2 text-xs font-mono">
                 <div className="gb-card-hard rounded p-2.5">
-                  <div className="text-[var(--gb-red)] font-bold">Fight Enemy</div>
+                  <div className="text-[var(--gb-red)] font-bold">Fight (ENGAGE)</div>
                   <div className="text-base font-bold text-[var(--gb-fg0)]">{directCost} cost</div>
                 </div>
                 <div className="gb-card-hard rounded p-2.5">
@@ -285,9 +285,13 @@ export const KissModeView: React.FC<KissModeViewProps> = ({
                 </div>
               </div>
 
+              <div className="p-2.5 rounded bg-[var(--gb-bg1)] border border-[var(--gb-bg2)] text-[11px] font-mono text-[var(--gb-aqua)]">
+                Code used: step_cost = cost + 1 + enemy.encounter_penalty (controller.py:92)
+              </div>
+
               <p className="text-xs sm:text-sm text-[var(--gb-fg)] leading-relaxed">
                 {detourWins
-                  ? `Walking around costs ${detourCost} < fighting (${directCost}), so Dijkstra takes the top clear path and grabs the coin along the way!`
+                  ? `Walking around costs ${detourCost} < fighting (${directCost}), so Dijkstra takes the clear top path and grabs the coin along the way!`
                   : `With penalty ${kissPenalty}, fighting straight through (${directCost}) is cheaper than walking around (${detourCost}).`}
               </p>
             </div>
@@ -361,18 +365,18 @@ export const KissModeView: React.FC<KissModeViewProps> = ({
           </div>
         </section>
 
-        {/* Step 3: Who Explains What (5 Members) + PDFs */}
+        {/* Step 3: Shared Defense Questions Everyone Must Know */}
         <section className="space-y-4">
           <h2 className="text-xl sm:text-2xl font-bold text-[var(--gb-fg0)]">
-            3. Who Explains What (5-Member Lineup)
+            3. 5 Core File Truths Every Teammate Should Know
           </h2>
           <div className="gb-card rounded-lg divide-y divide-[var(--gb-bg2)]">
-            {TEAM_ROLES.map((r) => (
-              <div key={r.member} className="p-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-5">
-                <div className="font-mono text-xs font-bold text-[var(--gb-orange)] sm:w-44 shrink-0">
-                  {r.member} · {r.filesOwned[0]}
+            {SHARED_STUDY_PILLARS.map((p) => (
+              <div key={p.id} className="p-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-5">
+                <div className="font-mono text-xs font-bold text-[var(--gb-orange)] sm:w-48 shrink-0">
+                  {p.filesCovered.join(' · ')}
                 </div>
-                <p className="text-sm text-[var(--gb-fg0)]">{r.defenseQuestion}</p>
+                <p className="text-sm text-[var(--gb-fg0)]">{p.defenseQuestion}</p>
               </div>
             ))}
           </div>
@@ -451,7 +455,7 @@ export const KissModeView: React.FC<KissModeViewProps> = ({
               Got the big picture?
             </div>
             <p className="text-sm text-[var(--gb-fg-muted)]">
-              Jump back to the full interactive playable dungeon game and code walkthroughs anytime.
+              Jump back to the full interactive playable dungeon game and live code tracer anytime.
             </p>
           </div>
           <motion.button

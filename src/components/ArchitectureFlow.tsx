@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
+import { Check } from 'lucide-react';
 import {
   ACTIONS_REFERENCE,
   API_CONTRACTS,
   BASE_CASES,
-  TEAM_ROLES,
+  SHARED_STUDY_PILLARS,
 } from '../data/defensePrep';
 import {
   ArtifactGemIcon,
@@ -18,7 +19,7 @@ interface StageNode {
   label: string;
   sublabel: string;
   layer: 'src/student' | 'src/api';
-  owner: string;
+  roleTag: string;
   inputDesc: string;
   outputDesc: string;
   explanation: string;
@@ -31,7 +32,7 @@ const PIPELINE_STAGES: StageNode[] = [
     label: 'TerrainGenerator',
     sublabel: 'terrain_generator.py',
     layer: 'src/student',
-    owner: 'Gonzaga',
+    roleTag: 'Step 1 · Grid Topology',
     inputDesc: 'TerrainGenerationSpec + int seed',
     outputDesc: 'Immutable Terrain ("." floor / "#" wall rows)',
     explanation:
@@ -44,7 +45,7 @@ const PIPELINE_STAGES: StageNode[] = [
     label: 'LevelGenerator',
     sublabel: 'level_generator.py',
     layer: 'src/student',
-    owner: 'Rafak',
+    roleTag: 'Step 2 · World Assembly',
     inputDesc: 'LevelSpecification + seed + injected TerrainGeneratorContract',
     outputDesc: 'Immutable LevelDefinition (start, exit, character, artifacts, enemies)',
     explanation:
@@ -57,7 +58,7 @@ const PIPELINE_STAGES: StageNode[] = [
     label: 'Entity Wrappers',
     sublabel: 'character.py · artifact.py · enemy.py',
     layer: 'src/student',
-    owner: 'Oepena & Sanchez',
+    roleTag: 'Step 3 · Validated Records',
     inputDesc: 'Raw constructor args (IDs, Position, value / penalty)',
     outputDesc: 'Read-only validated objects -> adapted to *Definition records',
     explanation:
@@ -70,7 +71,7 @@ const PIPELINE_STAGES: StageNode[] = [
     label: 'WorldSnapshot',
     sublabel: 'src/api (Engine Loop)',
     layer: 'src/api',
-    owner: 'Runtime Engine',
+    roleTag: 'Step 4 · Immutable State',
     inputDesc: 'LevelDefinition + previous accepted WorldAction',
     outputDesc: 'Read-only turn state (agent_position, turn, collected_ids, defeated_ids, observations)',
     explanation:
@@ -83,7 +84,7 @@ const PIPELINE_STAGES: StageNode[] = [
     label: 'AgentController',
     sublabel: 'controller.py',
     layer: 'src/student',
-    owner: 'Batoy',
+    roleTag: 'Step 5 · Dijkstra Brain',
     inputDesc: 'WorldSnapshot + agent_id',
     outputDesc: 'Single WorldAction (MOVE_*, COLLECT, ENGAGE, WAIT, EXIT)',
     explanation:
@@ -98,7 +99,13 @@ type ReferenceTab = 'contracts' | 'cases' | 'actions';
 export const ArchitectureFlow: React.FC = () => {
   const [selectedStageId, setSelectedStageId] = useState<string>('controller');
   const [refTab, setRefTab] = useState<ReferenceTab>('contracts');
+  const [masteredPillars, setMasteredPillars] = useState<Record<string, boolean>>({});
   const activeStage = PIPELINE_STAGES.find((s) => s.id === selectedStageId) ?? PIPELINE_STAGES[0];
+  const masteredCount = Object.values(masteredPillars).filter(Boolean).length;
+
+  const toggleMastered = (id: string) => {
+    setMasteredPillars((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   return (
     <section id="overview" className="space-y-10">
@@ -112,7 +119,7 @@ export const ArchitectureFlow: React.FC = () => {
           </h2>
         </div>
         <p className="text-sm text-[var(--gb-fg-muted)] max-w-md">
-          Click any module in the data pipeline to inspect its exact inputs, outputs, and what to say if panelists ask about it.
+          Click any module in the data pipeline to inspect its exact inputs, outputs, and what every teammate should explain if panelists ask about it.
         </p>
       </div>
 
@@ -121,7 +128,6 @@ export const ArchitectureFlow: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {PIPELINE_STAGES.map((stage, idx) => {
             const isSelected = stage.id === selectedStageId;
-            const isApi = stage.layer === 'src/api';
             return (
               <button
                 key={stage.id}
@@ -150,7 +156,7 @@ export const ArchitectureFlow: React.FC = () => {
                   {stage.sublabel}
                 </div>
                 <div className="mt-3 text-xs font-medium text-[var(--gb-fg-muted)]">
-                  {isApi ? 'Provided Runtime' : `Owner: ${stage.owner}`}
+                  {stage.roleTag}
                 </div>
               </button>
             );
@@ -165,7 +171,7 @@ export const ArchitectureFlow: React.FC = () => {
               <span>·</span>
               <span>{activeStage.sublabel}</span>
               <span>·</span>
-              <span className="text-[var(--gb-aqua)]">{activeStage.owner}</span>
+              <span className="text-[var(--gb-aqua)]">{activeStage.roleTag}</span>
             </div>
             <h3 className="text-xl font-bold text-[var(--gb-fg0)]">{activeStage.label}</h3>
             <p className="text-sm leading-relaxed text-[var(--gb-fg)]">{activeStage.explanation}</p>
@@ -195,19 +201,24 @@ export const ArchitectureFlow: React.FC = () => {
         </div>
       </div>
 
-      {/* 5-Member Real Team Roster & Tested Findings */}
+      {/* Shared Team Mastery Checklist (Everyone Understands All 6 Files) */}
       <div className="space-y-4">
-        <div>
-          <h3 className="text-lg sm:text-xl font-bold text-[var(--gb-fg0)]">
-            Team File Ownership &amp; Panelist Traps (5 Members)
-          </h3>
-          <p className="text-sm text-[var(--gb-fg-muted)]">
-            Every teammate owns a clear slice of <code className="font-mono">src/student/</code> and knows the exact honest answer to the toughest question on their file.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
+          <div>
+            <h3 className="text-lg sm:text-xl font-bold text-[var(--gb-fg0)]">
+              Full-Codebase Mastery · What Every Teammate Must Understand
+            </h3>
+            <p className="text-sm text-[var(--gb-fg-muted)]">
+              Panelists can ask anyone on the team about any file in <code className="font-mono">src/student/</code>. Check off each module once you can explain its toughest edge case.
+            </p>
+          </div>
+          <div className="font-mono text-xs font-bold text-[var(--gb-green)] whitespace-nowrap">
+            Mastered: {masteredCount}/{SHARED_STUDY_PILLARS.length}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {TEAM_ROLES.map((role, index) => {
+          {SHARED_STUDY_PILLARS.map((pillar, index) => {
             const accentVars = [
               'var(--gb-aqua)',
               'var(--gb-green)',
@@ -216,24 +227,40 @@ export const ArchitectureFlow: React.FC = () => {
               'var(--gb-purple)',
             ];
             const accent = accentVars[index % accentVars.length];
+            const checked = !!masteredPillars[pillar.id];
             return (
-              <div key={role.member} className="gb-card rounded-lg p-5 flex flex-col justify-between space-y-4">
+              <div
+                key={pillar.id}
+                className={`gb-card rounded-lg p-5 flex flex-col justify-between space-y-4 transition-colors ${
+                  checked ? 'ring-1 ring-[var(--gb-green)]' : ''
+                }`}
+              >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                    <span className="font-bold text-sm" style={{ color: accent }}>
-                      {role.member}
+                    <span className="font-bold truncate" style={{ color: accent }}>
+                      {pillar.filesCovered.join(' · ')}
                     </span>
-                    <span className="text-[var(--gb-fg-muted)] truncate">
-                      {role.filesOwned.join(' · ')}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => toggleMastered(pillar.id)}
+                      aria-label={`Mark ${pillar.title} mastered`}
+                      className={`px-2 py-1 rounded border text-[11px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 ${
+                        checked
+                          ? 'bg-[var(--gb-green)] border-[var(--gb-green)] text-[#1d2021]'
+                          : 'bg-[var(--gb-bg0-h)] border-[var(--gb-bg2)] text-[var(--gb-fg-muted)] hover:text-[var(--gb-fg0)]'
+                      }`}
+                    >
+                      <Check className="w-3 h-3" />
+                      <span>{checked ? 'Got It' : 'Check'}</span>
+                    </button>
                   </div>
-                  <h4 className="text-base font-bold text-[var(--gb-fg0)] leading-snug">{role.focus}</h4>
+                  <h4 className="text-base font-bold text-[var(--gb-fg0)] leading-snug">{pillar.title}</h4>
                   <div className="pt-2 border-t border-[var(--gb-bg2)] space-y-1.5">
                     <div className="text-xs font-mono font-semibold text-[var(--gb-yellow)]">
-                      Likely Question: {role.defenseQuestion}
+                      Key Question: {pillar.defenseQuestion}
                     </div>
                     <p className="text-xs sm:text-sm text-[var(--gb-fg)] leading-relaxed">
-                      {role.testedFinding}
+                      {pillar.testedFinding}
                     </p>
                   </div>
                 </div>

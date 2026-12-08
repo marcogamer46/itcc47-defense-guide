@@ -7,10 +7,10 @@ export interface DefenseQA {
   fileRef: string;
 }
 
-export interface TeamRoleSplit {
-  member: string;
-  focus: string;
-  filesOwned: string[];
+export interface SharedStudyPillar {
+  id: string;
+  title: string;
+  filesCovered: string[];
   defenseQuestion: string;
   testedFinding: string;
 }
@@ -58,43 +58,43 @@ export interface QuizQuestion {
   sourceHint: string;
 }
 
-export const TEAM_ROLES: TeamRoleSplit[] = [
+export const SHARED_STUDY_PILLARS: SharedStudyPillar[] = [
   {
-    member: 'Gonzaga',
-    focus: 'Map Geometry, Seeded RNG & Tree Invariants',
-    filesOwned: ['terrain_generator.py'],
+    id: 'pillar-terrain',
+    title: 'Map Geometry, Seeded RNG & Tree Invariants',
+    filesCovered: ['terrain_generator.py'],
     defenseQuestion: 'What happens with an impossible terrain request?',
     testedFinding:
       'A 6-tile straight path in a 5×5 grid raises ValueError; a 9-tile tree in 3×3 silently stops at 7 tiles with no branch. Better long-term fix: raise GenerationFailure explicitly.',
   },
   {
-    member: 'Rafak',
-    focus: 'Dependency Injection, Endpoints & Entity Spawning',
-    filesOwned: ['level_generator.py'],
+    id: 'pillar-level',
+    title: 'Dependency Injection, Endpoints & Entity Spawning',
+    filesCovered: ['level_generator.py'],
     defenseQuestion: 'Does every exit strictly respect the route move bounds?',
     testedFinding:
       'On 7×7 trees with 6–10 move bounds, 27 out of 200 seeds exceeded the actual shortest-path move bounds because `_pick_endpoints` checks Manhattan distance rather than BFS path length.',
   },
   {
-    member: 'Oepena',
-    focus: 'Static Blockers (Enemies) & Collectible Rewards',
-    filesOwned: ['enemy.py', 'artifact.py'],
+    id: 'pillar-entities',
+    title: 'Static Blockers (Enemies) & Collectible Rewards',
+    filesCovered: ['enemy.py', 'artifact.py'],
     defenseQuestion: 'Why validate through src.api definitions and expose only getters?',
     testedFinding:
       'Invalid data (blank IDs, negative values, negative penalties) fails immediately at construction, keeping one canonical rule source with zero public setters.',
   },
   {
-    member: 'Batoy',
-    focus: 'Weighted Dijkstra State-Space Planner & Patrol Timing',
-    filesOwned: ['controller.py'],
+    id: 'pillar-controller',
+    title: 'Weighted Dijkstra State-Space Planner & Patrol Timing',
+    filesCovered: ['controller.py'],
     defenseQuestion: 'Does your agent go out of its way to grab high-value artifacts?',
     testedFinding:
       'No — `_plan` only optimizes reaching the exit. It skips a 20-point artifact even 1 row off the path (and if an artifact sits on the exit tile itself, `EXIT` priority runs first).',
   },
   {
-    member: 'Sanchez',
-    focus: 'Immutable Explorer Identity & Engine Integration',
-    filesOwned: ['character.py', 'src.api integration'],
+    id: 'pillar-character',
+    title: 'Immutable Explorer Identity & WorldSnapshot Sync',
+    filesCovered: ['character.py', 'src.api'],
     defenseQuestion: 'Why is position not stored inside the Character class?',
     testedFinding:
       '`WorldSnapshot.agent_position` is the single source of truth each turn, preventing duplicate stale coordinates from going out of sync.',

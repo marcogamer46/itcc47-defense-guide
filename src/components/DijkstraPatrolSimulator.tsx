@@ -7,6 +7,7 @@ import {
   ArrowUp,
   Bot,
   Clock,
+  Code2,
   Coins,
   DoorOpen,
   Gamepad2,
@@ -54,6 +55,7 @@ interface ScenarioConfig {
   id: string;
   title: string;
   subtitle: string;
+  seed: number;
   rows: number;
   cols: number;
   walls: Coord[];
@@ -66,11 +68,26 @@ interface ScenarioConfig {
   maxTurns: number;
 }
 
+type CodeEventKey =
+  | 'INIT'
+  | 'MOVE_OK'
+  | 'MOVE_WALL'
+  | 'MOVE_ENEMY_BLOCKED'
+  | 'ENGAGE_OK'
+  | 'ENGAGE_REJECTED'
+  | 'COLLECT_OK'
+  | 'COLLECT_REJECTED'
+  | 'WAIT_OK'
+  | 'EXIT_OK'
+  | 'EXIT_REJECTED'
+  | 'PATROL_COLLISION';
+
 interface TraceFrame {
   turn: number;
   agent: Coord;
   actionLabel: string;
   actionDetail: string;
+  codeKey: CodeEventKey;
   defeated: string[];
   collected: string[];
   patrolPositions: Coord[];
@@ -80,6 +97,152 @@ interface TraceFrame {
   exploredStatesCount: number;
   frontierSample: string[];
 }
+
+interface CodeSnippetInfo {
+  file: string;
+  symbol: string;
+  why: string;
+  lines: string[];
+}
+
+const CODE_SNIPPETS: Record<CodeEventKey, CodeSnippetInfo> = {
+  INIT: {
+    file: 'src/student/terrain_generator.py + level_generator.py',
+    symbol: 'generate_terrain() -> generate_level() -> Character()',
+    why: 'Builds deterministic "."/"#" grid with Random(seed), picks start/exit, spawns ArtifactDefinition & EnemyDefinition, and validates Character(agent_id).',
+    lines: [
+      'rng = random.Random(seed)',
+      'terrain = self._generator.generate_terrain(spec.terrain_spec, seed)',
+      'artifacts.append(ArtifactDefinition(f"ART-{i+1}", pos, value))',
+      'enemies.append(EnemyDefinition(f"ENM-{i+1}", pos, penalty))',
+      'return LevelDefinition(..., character=CharacterDefinition(agent_id))',
+    ],
+  },
+  MOVE_OK: {
+    file: 'src/student/controller.py',
+    symbol: 'AgentController._plan() · Transition Move (+1 cost)',
+    why: 'Verifies target tile is traversable floor, free of undefeated static enemies, and clear of patrols at BOTH turn (now) and turn+1 (after move).',
+    lines: [
+      'step = Position(position.row + dr, position.column + dc)',
+      'if not state.level.terrain.is_traversable(step): continue',
+      'if step in patrol_now or step in patrol_next: continue',
+      'if cost + 1 < dist.get((step, turn + 1, defeated), inf):',
+      '    heapq.heappush(pending, (cost + 1, (step, turn + 1, defeated)))',
+    ],
+  },
+  MOVE_WALL: {
+    file: 'src/student/terrain_generator.py + controller.py',
+    symbol: 'Terrain.is_traversable(step) == False',
+    why: 'Wall "#" and out-of-bounds tiles are skipped during frontier expansion and rejected immediately by the runtime.',
+    lines: [
+      '# terrain_generator.py initializes walls as "#"',
+      'grid = [["#"] * columns for _ in range(rows)]',
+      '# controller.py refuses non-traversable cells:',
+      'if not state.level.terrain.is_traversable(step):',
+      '    continue',
+    ],
+  },
+  MOVE_ENEMY_BLOCKED: {
+    file: 'src/student/controller.py + enemy.py',
+    symbol: 'Static Blocker Rule · Cannot Step Before ENGAGE',
+    why: 'In the real engine, walking onto an undefeated Enemy tile is rejected! You must stop beside it and emit WorldAction(ENGAGE, enemy_id) first.',
+    lines: [
+      '# enemy.py validates enemy_id, position, encounter_penalty',
+      'definition = EnemyDefinition(enemy_id, position, encounter_penalty)',
+      '# controller.py blocks plain MOVE onto undefeated enemy cells:',
+      'if any(e.enemy_id not in defeated and e.position == step for e in static_enemies):',
+      '    continue  # must ENGAGE from adjacent tile first!',
+    ],
+  },
+  ENGAGE_OK: {
+    file: 'src/student/controller.py + enemy.py',
+    symbol: 'WorldActionType.ENGAGE (+1 action + encounter_penalty)',
+    why: 'Clears the adjacent enemy into defeated_enemy_ids, adds 1 + enemy.encounter_penalty to Dijkstra cost, and leaves the explorer in place for this turn.',
+    lines: [
+      'if abs(e.position.row - pos.row) + abs(e.position.column - pos.column) == 1:',
+      '    node = (position, turn + 1, defeated | {enemy.enemy_id})',
+      '    step_cost = cost + 1 + enemy.encounter_penalty',
+      '    previous[node] = (current, WorldActionType.ENGAGE, enemy.enemy_id)',
+      '    heapq.heappush(pending, (step_cost, node))',
+    ],
+  },
+  ENGAGE_REJECTED: {
+    file: 'src/student/controller.py',
+    symbol: 'ENGAGE Precondition Check (Manhattan Distance == 1)',
+    why: 'ENGAGE only succeeds when standing orthogonally adjacent (distance 1) to an undefeated static enemy. Patrols cannot be engaged!',
+    lines: [
+      'patrol_ids = {patrol.enemy_id for patrol in state.level.patrols}',
+      '# Only static, undefeated enemies can be engaged:',
+      'if (enemy.enemy_id not in defeated',
+      '        and abs(enemy.position.row - pos.row) + abs(enemy.position.column - pos.column) == 1):',
+      '    # adjacent static enemy found',
+    ],
+  },
+  COLLECT_OK: {
+    file: 'src/student/controller.py + artifact.py',
+    symbol: 'AgentController.choose_action() · Priority 2: COLLECT',
+    why: 'Standing on an artifact does not auto-collect it. choose_action checks collected_artifact_ids and patrol_cells(turn + 1), then emits COLLECT(artifact_id).',
+    lines: [
+      '# artifact.py stores read-only artifact_id, position, value',
+      'for artifact in state.level.artifacts:',
+      '    if (artifact.artifact_id not in state.collected_artifact_ids',
+      '            and artifact.position == position',
+      '            and position not in self._patrol_cells(state, state.turn + 1)):',
+      '        return WorldAction(WorldActionType.COLLECT, target_id=artifact.artifact_id)',
+    ],
+  },
+  COLLECT_REJECTED: {
+    file: 'src/student/controller.py',
+    symbol: 'COLLECT Precondition (artifact.position == agent_position)',
+    why: 'COLLECT requires standing directly on an uncollected artifact tile — unlike ENGAGE which works from an adjacent tile.',
+    lines: [
+      'if artifact.artifact_id not in state.collected_artifact_ids and artifact.position == position:',
+      '    return WorldAction(action_type=WorldActionType.COLLECT, target_id=artifact.artifact_id)',
+    ],
+  },
+  WAIT_OK: {
+    file: 'src/student/controller.py',
+    symbol: 'WorldActionType.WAIT + Modulo Patrol Clock',
+    why: 'Consumes +1 turn without moving so a moving patrol shifts according to (initial_phase + turn) % len(positions).',
+    lines: [
+      'phase = (patrol.initial_phase + turn) % len(patrol.positions)',
+      '# WAIT stays put only if no patrol is here at turn or turn + 1:',
+      'if WorldActionType.WAIT in state.allowed_actions:',
+      '    node = (position, turn + 1, defeated)',
+      '    heapq.heappush(pending, (cost + 1, node))',
+    ],
+  },
+  EXIT_OK: {
+    file: 'src/student/controller.py + character.py',
+    symbol: 'AgentController.choose_action() · Priority 1: EXIT',
+    why: 'Arrival on the exit tile is nonterminal! The controller must explicitly return WorldAction(EXIT), which completes BEFORE patrols step.',
+    lines: [
+      '# character.py exposes canonical agent_id; position comes from WorldSnapshot',
+      'if position == state.level.exit:',
+      '    return WorldAction(action_type=WorldActionType.EXIT)',
+    ],
+  },
+  EXIT_REJECTED: {
+    file: 'src/student/controller.py',
+    symbol: 'EXIT Precondition (state.agent_position == state.level.exit)',
+    why: 'Returning EXIT anywhere off the exit tile is rejected by the runtime.',
+    lines: [
+      'if position == state.level.exit:',
+      '    return WorldAction(action_type=WorldActionType.EXIT)',
+    ],
+  },
+  PATROL_COLLISION: {
+    file: 'src/student/controller.py',
+    symbol: 'Patrol Timing Invariant (patrol_now AND patrol_next)',
+    why: 'After any non-EXIT action, patrols step to turn + 1 BEFORE collision checks. Checking only patrol_now causes collisions when a patrol walks onto your tile!',
+    lines: [
+      'patrol_now = self._patrol_cells(state, turn)',
+      'patrol_next = self._patrol_cells(state, turn + 1)',
+      'if step in patrol_now or step in patrol_next:',
+      '    continue  # prevents stepping into or getting stepped on by a patrol',
+    ],
+  },
+};
 
 type PlayMode = 'play' | 'ai';
 type ManualStatus = 'PLAYING' | 'VICTORY' | 'CAUGHT' | 'OUT_OF_TURNS';
@@ -102,7 +265,9 @@ function playTone(
 ) {
   if (!enabled || typeof window === 'undefined') return;
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
@@ -136,7 +301,14 @@ function runControllerSimulation(scenario: ScenarioConfig): TraceFrame[] {
     startTurn: number,
     defeatedInit: string[]
   ): {
-    steps: { action: string; detail: string; nextPos: Coord; newDefeated: string[]; penaltyAdded: number }[];
+    steps: {
+      action: string;
+      detail: string;
+      codeKey: CodeEventKey;
+      nextPos: Coord;
+      newDefeated: string[];
+      penaltyAdded: number;
+    }[];
     exploredCount: number;
     frontierSample: string[];
   } | null {
@@ -155,7 +327,15 @@ function runControllerSimulation(scenario: ScenarioConfig): TraceFrame[] {
     const dist = new Map<string, number>([[startKey, 0]]);
     const previous = new Map<
       string,
-      { prevKey: string; action: string; detail: string; nextPos: Coord; newDefeated: string[]; penaltyAdded: number }
+      {
+        prevKey: string;
+        action: string;
+        detail: string;
+        codeKey: CodeEventKey;
+        nextPos: Coord;
+        newDefeated: string[];
+        penaltyAdded: number;
+      }
     >();
     const queue: NodeEntry[] = [
       { cost: 0, pos: startPos, turn: startTurn, defeated: defeatedInit, key: startKey },
@@ -207,6 +387,7 @@ function runControllerSimulation(scenario: ScenarioConfig): TraceFrame[] {
             prevKey: current.key,
             action: actionName,
             detail: `${actionName} to (${step.r}, ${step.c}) [+1 action]`,
+            codeKey: 'MOVE_OK',
             nextPos: step,
             newDefeated: current.defeated,
             penaltyAdded: 0,
@@ -235,7 +416,8 @@ function runControllerSimulation(scenario: ScenarioConfig): TraceFrame[] {
               previous.set(nKey, {
                 prevKey: current.key,
                 action: `ENGAGE(${enemy.id})`,
-                detail: `ENGAGE ${enemy.id} [+1 action + ${enemy.penalty} penalty]`,
+                detail: `ENGAGE ${enemy.id} in place [+1 action + ${enemy.penalty} penalty]`,
+                codeKey: 'ENGAGE_OK',
                 nextPos: current.pos,
                 newDefeated: nextDef,
                 penaltyAdded: enemy.penalty,
@@ -258,7 +440,8 @@ function runControllerSimulation(scenario: ScenarioConfig): TraceFrame[] {
           previous.set(waitKey, {
             prevKey: current.key,
             action: 'WAIT',
-            detail: `WAIT at (${current.pos.r}, ${current.pos.c}) while patrol moves [+1 action]`,
+            detail: `WAIT at (${current.pos.r}, ${current.pos.c}) while patrol shifts [+1 action]`,
+            codeKey: 'WAIT_OK',
             nextPos: current.pos,
             newDefeated: current.defeated,
             penaltyAdded: 0,
@@ -275,7 +458,14 @@ function runControllerSimulation(scenario: ScenarioConfig): TraceFrame[] {
     }
 
     if (!goalKey) return null;
-    const steps: { action: string; detail: string; nextPos: Coord; newDefeated: string[]; penaltyAdded: number }[] = [];
+    const steps: {
+      action: string;
+      detail: string;
+      codeKey: CodeEventKey;
+      nextPos: Coord;
+      newDefeated: string[];
+      penaltyAdded: number;
+    }[] = [];
     let cur = goalKey;
     while (cur !== startKey) {
       const edge = previous.get(cur)!;
@@ -303,7 +493,8 @@ function runControllerSimulation(scenario: ScenarioConfig): TraceFrame[] {
     turn: 0,
     agent: { ...pos },
     actionLabel: 'START',
-    actionDetail: `Spawned at (${pos.r}, ${pos.c}). Dijkstra evaluated ${initialPlan?.exploredCount ?? 0} state nodes.`,
+    actionDetail: `LevelDefinition loaded (seed=${scenario.seed}). Dijkstra evaluated ${initialPlan?.exploredCount ?? 0} state nodes.`,
+    codeKey: 'INIT',
     defeated: [...defeated],
     collected: [...collected],
     patrolPositions: patrolCellsAt(0),
@@ -322,7 +513,8 @@ function runControllerSimulation(scenario: ScenarioConfig): TraceFrame[] {
         turn,
         agent: { ...pos },
         actionLabel: 'EXIT',
-        actionDetail: `Standing on Exit Portal (${pos.r}, ${pos.c}) -> returned WorldAction(EXIT). Escaped!`,
+        actionDetail: `Standing on exit (${pos.r}, ${pos.c}) -> returned WorldAction(EXIT). Escaped!`,
+        codeKey: 'EXIT_OK',
         defeated: [...defeated],
         collected: [...collected],
         patrolPositions: patrolCellsAt(turn - 1),
@@ -351,7 +543,8 @@ function runControllerSimulation(scenario: ScenarioConfig): TraceFrame[] {
         turn,
         agent: { ...pos },
         actionLabel: `COLLECT(${artHere.id})`,
-        actionDetail: `Picked up ${artHere.id} gold coin (+${artHere.value} pts, +1 action)!`,
+        actionDetail: `Picked up ${artHere.id} (+${artHere.value} pts, +1 action)!`,
+        codeKey: 'COLLECT_OK',
         defeated: [...defeated],
         collected: [...collected],
         patrolPositions: patrolCellsAt(turn),
@@ -359,7 +552,7 @@ function runControllerSimulation(scenario: ScenarioConfig): TraceFrame[] {
         encounterCost,
         artifactPoints,
         exploredStatesCount: 0,
-        frontierSample: ['Immediate choose_action priority 2 (before _plan)'],
+        frontierSample: ['choose_action priority 2 (before _plan)'],
       });
       continue;
     }
@@ -378,6 +571,7 @@ function runControllerSimulation(scenario: ScenarioConfig): TraceFrame[] {
       agent: { ...pos },
       actionLabel: next.action,
       actionDetail: next.detail,
+      codeKey: next.codeKey,
       defeated: [...defeated],
       collected: [...collected],
       patrolPositions: patrolCellsAt(turn),
@@ -413,9 +607,10 @@ export const DijkstraPatrolSimulator: React.FC = () => {
     () => [
       {
         id: 'case7',
-        title: `Arena 1 · Coin & Enemy (Pen ${enemyPenalty})`,
+        title: `1 · Enemy & Coin Dilemma (Pen ${enemyPenalty})`,
         subtitle:
-          'Play manually to grab the +20 Coin that Dijkstra AI skips — or toggle Auto AI and slide Enemy Penalty (0–8).',
+          'Real runtime rules: trying to step on ENM-1 is rejected until you ENGAGE from beside it. Try beating Dijkstra AI by detouring for the +20 Coin!',
+        seed: 107,
         rows: 5,
         cols: 6,
         walls: [
@@ -433,17 +628,18 @@ export const DijkstraPatrolSimulator: React.FC = () => {
         staticEnemies: [{ id: 'ENM-1', pos: { r: 1, c: 1 }, penalty: enemyPenalty }],
         patrols: [],
         artifacts: [
-          { id: 'COIN-1', pos: { r: 2, c: 5 }, value: 20 },
-          { id: 'COIN-2', pos: { r: 0, c: 1 }, value: 15 },
+          { id: 'ART-1', pos: { r: 2, c: 5 }, value: 20 },
+          { id: 'ART-2', pos: { r: 0, c: 1 }, value: 15 },
         ],
         baselineCost: 9,
         maxTurns: 25,
       },
       {
         id: 'patrol',
-        title: 'Arena 2 · Patrol Knight & Vault',
+        title: '2 · Patrol Knight & Vault',
         subtitle:
-          'A moving Patrol Knight guards the bridge! Time your step or WAIT, grab the +25 Coin, and defeat ENM-1.',
+          'A Patrol Knight moves 1 cell per accepted action (`(phase + turn) % 4`). Use WAIT (W) to let it pass, COLLECT coins, and ENGAGE ENM-1.',
+        seed: 204,
         rows: 4,
         cols: 6,
         walls: [
@@ -473,17 +669,40 @@ export const DijkstraPatrolSimulator: React.FC = () => {
           },
         ],
         artifacts: [
-          { id: 'COIN-1', pos: { r: 1, c: 3 }, value: 15 },
-          { id: 'COIN-2', pos: { r: 3, c: 5 }, value: 25 },
+          { id: 'ART-1', pos: { r: 1, c: 3 }, value: 15 },
+          { id: 'ART-2', pos: { r: 3, c: 5 }, value: 25 },
         ],
         baselineCost: 9,
         maxTurns: 24,
       },
       {
-        id: 'gauntlet',
-        title: 'Arena 3 · Dual-Enemy Gauntlet',
+        id: 'corridor',
+        title: '3 · Classic Corridor (Case 4 + 6)',
         subtitle:
-          'Choose between a +5 penalty brute, a +2 scout, and patrolling danger while hunting 2 coins (+15 & +20).',
+          'Matches the workbench tutorial: grab ART-1 (+15), stop beside ENM-1 and press ENGAGE (G), then step through to EXIT (X).',
+        seed: 406,
+        rows: 2,
+        cols: 5,
+        walls: [
+          { r: 1, c: 0 },
+          { r: 1, c: 1 },
+          { r: 1, c: 2 },
+          { r: 1, c: 3 },
+        ],
+        start: { r: 0, c: 0 },
+        exit: { r: 1, c: 4 },
+        staticEnemies: [{ id: 'ENM-1', pos: { r: 0, c: 2 }, penalty: 4 }],
+        patrols: [],
+        artifacts: [{ id: 'ART-1', pos: { r: 0, c: 1 }, value: 15 }],
+        baselineCost: 7,
+        maxTurns: 18,
+      },
+      {
+        id: 'gauntlet',
+        title: '4 · Dual-Enemy Coin Gauntlet',
+        subtitle:
+          'Compare fighting ENM-1 (-2) vs ENM-2 (-5) while timing PAT-1 along the bottom row.',
+        seed: 512,
         rows: 4,
         cols: 5,
         walls: [
@@ -510,8 +729,8 @@ export const DijkstraPatrolSimulator: React.FC = () => {
           },
         ],
         artifacts: [
-          { id: 'COIN-1', pos: { r: 0, c: 2 }, value: 20 },
-          { id: 'COIN-2', pos: { r: 3, c: 0 }, value: 15 },
+          { id: 'ART-1', pos: { r: 0, c: 2 }, value: 20 },
+          { id: 'ART-2', pos: { r: 3, c: 0 }, value: 15 },
         ],
         baselineCost: 10,
         maxTurns: 24,
@@ -534,7 +753,12 @@ export const DijkstraPatrolSimulator: React.FC = () => {
   const [mPenalty, setMPenalty] = useState<number>(0);
   const [mCoins, setMCoins] = useState<number>(0);
   const [mStatus, setMStatus] = useState<ManualStatus>('PLAYING');
-  const [mEventBanner, setMEventBanner] = useState<string>('Ready! Move with WASD / Arrow Keys or click adjacent tiles.');
+  const [mEventBanner, setMEventBanner] = useState<string>(
+    'WorldSnapshot turn=0 ready. Pick one WorldAction per turn (Arrow/WASD, C, G, W, X).'
+  );
+  const [mLastOk, setMLastOk] = useState<boolean>(true);
+  const [mCodeKey, setMCodeKey] = useState<CodeEventKey>('INIT');
+  const [mLastActionText, setMLastActionText] = useState<string>('INIT');
   const [mFloatingBadge, setMFloatingBadge] = useState<{ text: string; color: string; id: number } | null>(null);
   const arenaRef = useRef<HTMLDivElement>(null);
 
@@ -548,7 +772,10 @@ export const DijkstraPatrolSimulator: React.FC = () => {
       setMPenalty(0);
       setMCoins(0);
       setMStatus('PLAYING');
-      setMEventBanner('Spawned! Grab coins, fight or detour enemies, and step on EXIT.');
+      setMLastOk(true);
+      setMCodeKey('INIT');
+      setMLastActionText('INIT');
+      setMEventBanner('WorldSnapshot turn=0 ready. Pick one WorldAction per turn.');
       setMFloatingBadge(null);
     },
     [scenario]
@@ -573,7 +800,9 @@ export const DijkstraPatrolSimulator: React.FC = () => {
       nextDefeated: string[],
       nextCollected: string[],
       nextCoins: number,
+      actionLabel: string,
       actionMessage: string,
+      codeKey: CodeEventKey,
       didExit = false
     ) => {
       setMPos(nextPos);
@@ -583,6 +812,9 @@ export const DijkstraPatrolSimulator: React.FC = () => {
       setMDefeated(nextDefeated);
       setMCollected(nextCollected);
       setMCoins(nextCoins);
+      setMLastActionText(actionLabel);
+      setMLastOk(true);
+      setMCodeKey(codeKey);
 
       if (didExit) {
         setMStatus('VICTORY');
@@ -591,18 +823,24 @@ export const DijkstraPatrolSimulator: React.FC = () => {
         return;
       }
 
+      // Per API_REFERENCE: after non-EXIT accepted action, patrols step to nextTurn BEFORE collision checks!
       const patrolNow = scenario.patrols.map((p) => patrolAtTurn(p, nextTurn));
       if (patrolNow.some((p) => posEq(p, nextPos))) {
         setMStatus('CAUGHT');
-        setMEventBanner(`Patrol Knight intercepted you at (${nextPos.r}, ${nextPos.c}) on turn ${nextTurn}!`);
-        showFloating('CAUGHT BY PATROL!', 'var(--gb-red)');
+        setMLastOk(false);
+        setMCodeKey('PATROL_COLLISION');
+        setMEventBanner(
+          `Collision! Patrol Knight stepped onto (${nextPos.r}, ${nextPos.c}) at turn ${nextTurn} after your move.`
+        );
+        showFloating('PATROL COLLISION!', 'var(--gb-red)');
         playTone(soundOn, 220, 260, 'sawtooth', 110);
         return;
       }
 
       if (nextTurn >= scenario.maxTurns) {
         setMStatus('OUT_OF_TURNS');
-        setMEventBanner(`Reached max_turns (${scenario.maxTurns}) before escaping!`);
+        setMLastOk(false);
+        setMEventBanner(`Hit max_turns (${scenario.maxTurns}) before returning EXIT!`);
         playTone(soundOn, 200, 200, 'sawtooth', 140);
         return;
       }
@@ -623,42 +861,49 @@ export const DijkstraPatrolSimulator: React.FC = () => {
     (dr: number, dc: number, label: string) => {
       if (playMode !== 'play' || mStatus !== 'PLAYING') return;
       const target = { r: mPos.r + dr, c: mPos.c + dc };
+
+      // Rule 1: Wall / out-of-bounds is rejected without advancing turn
       if (!isFloor(target)) {
-        setMEventBanner('Blocked by stone wall (#). Choose an open floor tile.');
+        setMLastOk(false);
+        setMCodeKey('MOVE_WALL');
+        setMLastActionText(`${label} (REJECTED)`);
+        setMEventBanner(
+          `${label} rejected — (${target.r},${target.c}) is a "#" wall or out of bounds. Turn stayed ${mTurn}.`
+        );
+        showFloating('BLOCKED BY WALL', 'var(--gb-gray)');
         playTone(soundOn, 150, 80, 'sine');
         return;
       }
 
+      // Rule 2: Undefeated static enemy blocks plain MOVE until ENGAGE is run!
       const blockingEnemy = scenario.staticEnemies.find(
         (e) => posEq(e.pos, target) && !mDefeated.includes(e.id)
       );
       if (blockingEnemy) {
-        // Engaging adjacent enemy directly if user walks into or clicks them!
-        const newDef = [...mDefeated, blockingEnemy.id];
-        const newActions = mActions + 1;
-        const newPenalty = mPenalty + blockingEnemy.penalty;
-        showFloating(`ENGAGE -${blockingEnemy.penalty} PENALTY`, 'var(--gb-red)');
-        playTone(soundOn, 310, 140, 'square', 180);
-        commitTurnEnd(
-          mPos,
-          mTurn + 1,
-          newActions,
-          newPenalty,
-          newDef,
-          mCollected,
-          mCoins,
-          `ENGAGED ${blockingEnemy.id}! Tile (${target.r},${target.c}) is now cleared (+1 action + ${blockingEnemy.penalty} penalty).`
+        setMLastOk(false);
+        setMCodeKey('MOVE_ENEMY_BLOCKED');
+        setMLastActionText(`${label} (REJECTED)`);
+        setMEventBanner(
+          `${label} rejected — ${blockingEnemy.id} occupies (${target.r},${target.c}). Press ENGAGE (G) while standing beside it first!`
         );
+        showFloating(`PRESS ENGAGE (G) FIRST!`, 'var(--gb-red)');
+        playTone(soundOn, 180, 110, 'sawtooth');
         return;
       }
 
+      // Rule 3: Action-start occupancy check against patrols at current turn
       const patrolBeforeMove = scenario.patrols.map((p) => patrolAtTurn(p, mTurn));
       if (patrolBeforeMove.some((p) => posEq(p, target))) {
         setMStatus('CAUGHT');
         setMPos(target);
         setMTurn(mTurn + 1);
         setMActions(mActions + 1);
-        setMEventBanner(`Stepped directly onto a Patrol Knight at (${target.r},${target.c})!`);
+        setMLastOk(false);
+        setMCodeKey('PATROL_COLLISION');
+        setMLastActionText(`${label} (COLLISION)`);
+        setMEventBanner(
+          `Collision! Stepped onto Patrol Knight at (${target.r},${target.c}) during turn ${mTurn}.`
+        );
         showFloating('PATROL COLLISION!', 'var(--gb-red)');
         playTone(soundOn, 200, 260, 'sawtooth', 95);
         return;
@@ -673,7 +918,9 @@ export const DijkstraPatrolSimulator: React.FC = () => {
         mDefeated,
         mCollected,
         mCoins,
-        `${label} to (${target.r}, ${target.c}).`
+        label,
+        `${label} accepted -> Position(${target.r}, ${target.c}).`,
+        'MOVE_OK'
       );
     },
     [
@@ -684,9 +931,9 @@ export const DijkstraPatrolSimulator: React.FC = () => {
       scenario.staticEnemies,
       scenario.patrols,
       mDefeated,
+      mTurn,
       mActions,
       mPenalty,
-      mTurn,
       mCollected,
       mCoins,
       soundOn,
@@ -713,7 +960,15 @@ export const DijkstraPatrolSimulator: React.FC = () => {
   const onExitTile = posEq(mPos, scenario.exit);
 
   const handleManualCollect = useCallback(() => {
-    if (playMode !== 'play' || mStatus !== 'PLAYING' || !coinUnderfoot) return;
+    if (playMode !== 'play' || mStatus !== 'PLAYING') return;
+    if (!coinUnderfoot) {
+      setMLastOk(false);
+      setMCodeKey('COLLECT_REJECTED');
+      setMLastActionText('COLLECT (REJECTED)');
+      setMEventBanner('COLLECT rejected — no uncollected artifact on your current tile.');
+      playTone(soundOn, 160, 80, 'sine');
+      return;
+    }
     const newCol = [...mCollected, coinUnderfoot.id];
     const newCoins = mCoins + coinUnderfoot.value;
     showFloating(`+${coinUnderfoot.value} COIN PTS!`, 'var(--gb-yellow)');
@@ -726,7 +981,9 @@ export const DijkstraPatrolSimulator: React.FC = () => {
       mDefeated,
       newCol,
       newCoins,
-      `COLLECT(${coinUnderfoot.id})! Earned +${coinUnderfoot.value} artifact points.`
+      `COLLECT(${coinUnderfoot.id})`,
+      `COLLECT accepted — ${coinUnderfoot.id} (+${coinUnderfoot.value} artifact pts).`,
+      'COLLECT_OK'
     );
   }, [
     playMode,
@@ -744,9 +1001,17 @@ export const DijkstraPatrolSimulator: React.FC = () => {
   ]);
 
   const handleManualEngage = useCallback(() => {
-    if (playMode !== 'play' || mStatus !== 'PLAYING' || !adjacentEnemy) return;
+    if (playMode !== 'play' || mStatus !== 'PLAYING') return;
+    if (!adjacentEnemy) {
+      setMLastOk(false);
+      setMCodeKey('ENGAGE_REJECTED');
+      setMLastActionText('ENGAGE (REJECTED)');
+      setMEventBanner('ENGAGE rejected — move orthogonally beside an undefeated static enemy first.');
+      playTone(soundOn, 160, 80, 'sine');
+      return;
+    }
     const newDef = [...mDefeated, adjacentEnemy.id];
-    showFloating(`ENGAGE -${adjacentEnemy.penalty} PENALTY`, 'var(--gb-red)');
+    showFloating(`CLEARED ${adjacentEnemy.id} (-${adjacentEnemy.penalty})`, 'var(--gb-red)');
     playTone(soundOn, 300, 150, 'square', 170);
     commitTurnEnd(
       mPos,
@@ -756,7 +1021,9 @@ export const DijkstraPatrolSimulator: React.FC = () => {
       newDef,
       mCollected,
       mCoins,
-      `ENGAGE(${adjacentEnemy.id}) defeated enemy! (+1 action + ${adjacentEnemy.penalty} penalty).`
+      `ENGAGE(${adjacentEnemy.id})`,
+      `ENGAGE accepted — ${adjacentEnemy.id} cleared (+1 action + ${adjacentEnemy.penalty} penalty). You remain at (${mPos.r},${mPos.c}); step into the cleared tile next!`,
+      'ENGAGE_OK'
     );
   }, [
     playMode,
@@ -784,13 +1051,23 @@ export const DijkstraPatrolSimulator: React.FC = () => {
       mDefeated,
       mCollected,
       mCoins,
-      `WAIT at (${mPos.r}, ${mPos.c}) for 1 turn so Patrols shift.`
+      'WAIT',
+      `WAIT accepted at (${mPos.r}, ${mPos.c}) — 1 turn passed without moving.`,
+      'WAIT_OK'
     );
   }, [playMode, mStatus, mPos, mTurn, mActions, mPenalty, mDefeated, mCollected, mCoins, soundOn, commitTurnEnd]);
 
   const handleManualExit = useCallback(() => {
-    if (playMode !== 'play' || mStatus !== 'PLAYING' || !onExitTile) return;
-    showFloating('ESCAPED!', 'var(--gb-aqua)');
+    if (playMode !== 'play' || mStatus !== 'PLAYING') return;
+    if (!onExitTile) {
+      setMLastOk(false);
+      setMCodeKey('EXIT_REJECTED');
+      setMLastActionText('EXIT (REJECTED)');
+      setMEventBanner('EXIT rejected — you must stand directly on the Exit Portal tile first.');
+      playTone(soundOn, 160, 80, 'sine');
+      return;
+    }
+    showFloating('EXIT ACCEPTED!', 'var(--gb-aqua)');
     commitTurnEnd(
       mPos,
       mTurn + 1,
@@ -799,31 +1076,28 @@ export const DijkstraPatrolSimulator: React.FC = () => {
       mDefeated,
       mCollected,
       mCoins,
-      `WorldAction(EXIT) accepted! Escaped with ${mCoins} coin points.`,
+      'EXIT',
+      `WorldAction(EXIT) accepted! Completed with +${mCoins} coin pts and ${mActions + 1 + mPenalty} total cost.`,
+      'EXIT_OK',
       true
     );
-  }, [playMode, mStatus, onExitTile, mPos, mTurn, mActions, mPenalty, mDefeated, mCollected, mCoins, commitTurnEnd]);
+  }, [playMode, mStatus, onExitTile, mPos, mTurn, mActions, mPenalty, mDefeated, mCollected, mCoins, soundOn, commitTurnEnd]);
 
-  // Keyboard bindings when Arena is focused or active
+  // Keyboard bindings matching real Adventure Explorer web game
   const handleArenaKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (playMode !== 'play') return;
     const key = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) {
       e.preventDefault();
     }
-    if (key === 'w' || key === 'arrowup') handleManualMove(-1, 0, 'MOVE_NORTH');
-    else if (key === 's' || key === 'arrowdown') handleManualMove(1, 0, 'MOVE_SOUTH');
-    else if (key === 'a' || key === 'arrowleft') handleManualMove(0, -1, 'MOVE_WEST');
-    else if (key === 'd' || key === 'arrowright') handleManualMove(0, 1, 'MOVE_EAST');
+    if (key === 'arrowup') handleManualMove(-1, 0, 'MOVE_NORTH');
+    else if (key === 'arrowdown') handleManualMove(1, 0, 'MOVE_SOUTH');
+    else if (key === 'arrowleft') handleManualMove(0, -1, 'MOVE_WEST');
+    else if (key === 'arrowright') handleManualMove(0, 1, 'MOVE_EAST');
     else if (key === 'c') handleManualCollect();
-    else if (key === 'e') handleManualEngage();
-    else if (key === ' ') {
-      if (onExitTile) handleManualExit();
-      else if (coinUnderfoot) handleManualCollect();
-      else handleManualWait();
-    } else if (key === 'enter' && onExitTile) {
-      handleManualExit();
-    }
+    else if (key === 'g' || key === 'e') handleManualEngage();
+    else if (key === 'w' || key === ' ') handleManualWait();
+    else if (key === 'x' || key === 'enter') handleManualExit();
   };
 
   // Auto-AI Playback Data
@@ -843,7 +1117,7 @@ export const DijkstraPatrolSimulator: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [playMode, playing, safeIdx, frames.length]);
 
-  // Active Displayed View Values (Play Mode vs Auto AI Mode)
+  // Active Displayed View Values
   const displayAgent = playMode === 'play' ? mPos : frame.agent;
   const displayTurn = playMode === 'play' ? mTurn : frame.turn;
   const displayDefeated = playMode === 'play' ? mDefeated : frame.defeated;
@@ -859,7 +1133,11 @@ export const DijkstraPatrolSimulator: React.FC = () => {
   const displayCoins = playMode === 'play' ? mCoins : frame.artifactPoints;
   const totalCost = displayActions + displayPenalty;
   const excessCost = Math.max(0, totalCost - scenario.baselineCost);
-  const finalScore = displayCoins - 5 * excessCost;
+  const netGameScore = displayCoins - totalCost;
+  const workbenchScore = displayCoins - 5 * excessCost;
+
+  const activeCodeKey: CodeEventKey = playMode === 'play' ? mCodeKey : frame.codeKey;
+  const activeCode = CODE_SNIPPETS[activeCodeKey];
 
   const handleSelectScenario = (id: string) => {
     setPlaying(false);
@@ -869,27 +1147,26 @@ export const DijkstraPatrolSimulator: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Main Interactive Game Arena + Auto AI Visualizer */}
+      {/* Main Interactive Game Arena + Live Code Execution Tracer */}
       <div
         ref={arenaRef}
         tabIndex={0}
         onKeyDown={handleArenaKeyDown}
         className="gb-card rounded-lg p-5 sm:p-6 space-y-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gb-orange)]"
       >
-        {/* Top Game Title & Mode Switch */}
+        {/* Header & Mode Switch */}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 border-b border-[var(--gb-bg2)] pb-4">
           <div className="flex items-center gap-3">
             <DijkstraGraphIcon className="w-6 h-6 shrink-0" />
             <div>
               <h3 className="text-lg sm:text-xl font-bold text-[var(--gb-fg0)]">
-                Live Adventure Explorer Game Arena
+                Live Adventure Explorer Game &amp; Code Tracer
               </h3>
               <p className="text-xs text-[var(--gb-fg-muted)]">{scenario.subtitle}</p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Segmented Mode Switch */}
             <div className="flex items-center p-1 rounded-md bg-[var(--gb-bg0-h)] border border-[var(--gb-bg2)]">
               <button
                 type="button"
@@ -904,7 +1181,7 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                 }`}
               >
                 <Gamepad2 className="w-3.5 h-3.5" />
-                <span>Play Yourself</span>
+                <span>Play as Controller</span>
               </button>
               <button
                 type="button"
@@ -936,7 +1213,7 @@ export const DijkstraPatrolSimulator: React.FC = () => {
           </div>
         </div>
 
-        {/* Scenario Tabs + Live Enemy Penalty Slider */}
+        {/* Scenario Selector + Live Enemy Penalty Slider */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
             {scenarios.map((sc) => {
@@ -978,48 +1255,56 @@ export const DijkstraPatrolSimulator: React.FC = () => {
           )}
         </div>
 
-        {/* Live Game HUD Bar (Coins, Actions, Enemy Penalty, Total Cost, Net Score) */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs font-mono">
+        {/* Real Runtime HUD Metrics */}
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs font-mono">
           <div className="gb-card-hard rounded p-3">
-            <div className="text-[var(--gb-fg-muted)] flex items-center gap-1">
-              <Coins className="w-3.5 h-3.5 text-[var(--gb-yellow)]" /> COIN POINTS
+            <div className="text-[var(--gb-fg-muted)]">TURN</div>
+            <div className="text-lg font-bold text-[var(--gb-fg0)] mt-0.5">
+              {displayTurn} <span className="text-xs text-[var(--gb-fg-muted)]">/ {scenario.maxTurns}</span>
             </div>
-            <div className="text-lg font-bold text-[var(--gb-yellow)] mt-0.5">+{displayCoins} pts</div>
           </div>
           <div className="gb-card-hard rounded p-3">
-            <div className="text-[var(--gb-fg-muted)]">ACTIONS / TURN</div>
-            <div className="text-lg font-bold text-[var(--gb-fg0)] mt-0.5">
-              {displayActions} <span className="text-xs text-[var(--gb-fg-muted)]">/ {scenario.maxTurns}</span>
-            </div>
+            <div className="text-[var(--gb-fg-muted)]">ACTIONS</div>
+            <div className="text-lg font-bold text-[var(--gb-fg0)] mt-0.5">{displayActions}</div>
           </div>
           <div className="gb-card-hard rounded p-3">
             <div className="text-[var(--gb-fg-muted)]">ENEMY PENALTY</div>
-            <div className="text-lg font-bold text-[var(--gb-red)] mt-0.5">-{displayPenalty}</div>
+            <div className="text-lg font-bold text-[var(--gb-red)] mt-0.5">{displayPenalty}</div>
           </div>
           <div className="gb-card-hard rounded p-3">
-            <div className="text-[var(--gb-fg-muted)]">COST vs BASE ({scenario.baselineCost})</div>
-            <div className="text-lg font-bold text-[var(--gb-aqua)] mt-0.5">{totalCost}</div>
+            <div className="text-[var(--gb-fg-muted)] flex items-center gap-1">
+              <Coins className="w-3.5 h-3.5 text-[var(--gb-yellow)]" /> ARTIFACTS
+            </div>
+            <div className="text-lg font-bold text-[var(--gb-yellow)] mt-0.5">+{displayCoins}</div>
           </div>
-          <div className="gb-card-hard rounded p-3 col-span-2 sm:col-span-1">
-            <div className="text-[var(--gb-fg-muted)]">FINAL SCORE</div>
+          <div className="gb-card-hard rounded p-3">
+            <div className="text-[var(--gb-fg-muted)]">NET (ART − COST)</div>
             <div
               className="text-lg font-bold mt-0.5"
-              style={{ color: finalScore >= 0 ? 'var(--gb-green)' : 'var(--gb-red)' }}
+              style={{ color: netGameScore >= 0 ? 'var(--gb-aqua)' : 'var(--gb-red)' }}
             >
-              {finalScore} pts
+              {netGameScore}
+            </div>
+          </div>
+          <div className="gb-card-hard rounded p-3">
+            <div className="text-[var(--gb-fg-muted)]">WORKBENCH PTS</div>
+            <div
+              className="text-lg font-bold mt-0.5"
+              style={{ color: workbenchScore >= 0 ? 'var(--gb-green)' : 'var(--gb-red)' }}
+            >
+              {workbenchScore}
             </div>
           </div>
         </div>
 
-        {/* 2-Zone Sandbox: Game Board Left + Live Controls Right */}
+        {/* 2-Zone Sandbox: Game Board Left + Action Deck Right */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Game Board */}
           <div className="lg:col-span-7 gb-card-hard rounded-lg p-4 sm:p-5 space-y-4 relative">
-            {/* Floating Popup Feedback */}
             {playMode === 'play' && mFloatingBadge && (
               <motion.div
                 key={mFloatingBadge.id}
-                initial={{ opacity: 0, y: 8 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 className="text-center font-mono text-xs font-bold py-1.5 px-3 rounded bg-[var(--gb-bg1)] border border-[var(--gb-bg2)]"
                 style={{ color: mFloatingBadge.color }}
@@ -1041,6 +1326,7 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                 const coord = { r, c };
                 const isWall = scenario.walls.some((w) => posEq(w, coord));
                 const isAgent = posEq(displayAgent, coord);
+                const isStart = posEq(scenario.start, coord);
                 const isExit = posEq(scenario.exit, coord);
                 const isPatrolNow = displayPatrols.some((p) => posEq(p, coord));
                 const isPatrolNext = nextPatrols.some((p) => posEq(p, coord));
@@ -1056,7 +1342,7 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                 );
 
                 const clickableAdj =
-                  playMode === 'play' && mStatus === 'PLAYING' && !isWall && isAdj(mPos, coord);
+                  playMode === 'play' && mStatus === 'PLAYING' && isAdj(mPos, coord);
 
                 const handleCellClick = () => {
                   if (!clickableAdj) return;
@@ -1105,9 +1391,9 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                       aliveEnemy
                         ? `Enemy ${aliveEnemy.id} (-${aliveEnemy.penalty} penalty)`
                         : activeCoin
-                        ? `Gold Coin +${activeCoin.value} pts`
+                        ? `Artifact ${activeCoin.id} (+${activeCoin.value} pts)`
                         : isExit
-                        ? 'Dungeon Exit Portal'
+                        ? 'Exit Portal (E)'
                         : `Tile (${r},${c})`
                     }
                     className={`aspect-square rounded-md border-2 relative flex flex-col items-center justify-center transition-transform ${
@@ -1118,12 +1404,10 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                       borderColor,
                     }}
                   >
-                    {/* Wall Texture */}
                     {isWall && (
                       <span className="font-mono text-sm font-bold text-[var(--gb-gray)]">#</span>
                     )}
 
-                    {/* Underlying Exit / Coin / Defeated Marker when Explorer is elsewhere or sharing tile */}
                     {!isWall && isExit && !isAgent && <GameExitPortalSprite className="w-8 h-8" />}
 
                     {!isWall && activeCoin && !isAgent && !aliveEnemy && !isPatrolNow && (
@@ -1153,11 +1437,10 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Explorer Character Sprite (Rendered on top if standing on coin/exit) */}
                     {isAgent && (
                       <motion.div
                         layoutId="explorer-sprite"
-                        transition={{ duration: 0.16 }}
+                        transition={{ duration: 0.15 }}
                         className="flex flex-col items-center"
                       >
                         <GameExplorerSprite className="w-8 h-8 sm:w-9 sm:h-9" />
@@ -1167,10 +1450,15 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                       </motion.div>
                     )}
 
-                    {/* Subtle indicator showing defeated enemy corpse or patrol next step warning */}
                     {!isWall && defeatedEnemy && !isAgent && !activeCoin && !isExit && (
                       <span className="font-mono text-[9px] text-[var(--gb-fg-muted)] line-through">
                         KO
+                      </span>
+                    )}
+
+                    {!isWall && isStart && !isAgent && (
+                      <span className="absolute top-0.5 left-1 font-mono text-[8px] font-bold text-[var(--gb-fg-muted)]">
+                        S
                       </span>
                     )}
 
@@ -1193,19 +1481,18 @@ export const DijkstraPatrolSimulator: React.FC = () => {
               })}
             </div>
 
-            {/* Visual Sprite Legend */}
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs font-mono pt-3 border-t border-[var(--gb-bg2)] text-[var(--gb-fg-muted)]">
               <span className="flex items-center gap-1.5">
                 <GameExplorerSprite className="w-4 h-4" /> Explorer
               </span>
               <span className="flex items-center gap-1.5">
-                <GameEnemySprite className="w-4 h-4" /> Static Enemy (ENGAGE)
+                <GameEnemySprite className="w-4 h-4" /> Enemy (ENGAGE beside)
               </span>
               <span className="flex items-center gap-1.5">
-                <GamePatrolSprite className="w-4 h-4" /> Moving Patrol (t &amp; t+1)
+                <GamePatrolSprite className="w-4 h-4" /> Patrol (t &amp; t+1)
               </span>
               <span className="flex items-center gap-1.5">
-                <GameCoinSprite className="w-4 h-4" /> Coin Points
+                <GameCoinSprite className="w-4 h-4" /> Artifact Coin
               </span>
               <span className="flex items-center gap-1.5">
                 <GameExitPortalSprite className="w-4 h-4" /> Exit Portal
@@ -1213,17 +1500,17 @@ export const DijkstraPatrolSimulator: React.FC = () => {
             </div>
           </div>
 
-          {/* Right Controls & Live Feedback Deck */}
+          {/* Right Controls Deck */}
           <div className="lg:col-span-5 space-y-4">
             {playMode === 'play' ? (
               <div className="gb-card-hard rounded-lg p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between border-b border-[var(--gb-bg2)] pb-3">
                   <div>
                     <div className="text-xs font-mono text-[var(--gb-green)] font-bold">
-                      PLAYABLE DUNGEON MODE
+                      YOU ARE AgentController.choose_action()
                     </div>
                     <div className="text-xs text-[var(--gb-fg-muted)]">
-                      Click glowing adjacent tiles or use WASD / Arrow Keys
+                      Arrows / click tile to move · C collect · G engage · W wait · X exit
                     </div>
                   </div>
                   <button
@@ -1232,24 +1519,24 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                     className="px-3 py-1.5 rounded font-mono text-xs font-semibold bg-[var(--gb-bg1)] border border-[var(--gb-bg2)] text-[var(--gb-fg0)] hover:border-[var(--gb-orange)] cursor-pointer flex items-center gap-1.5"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{mStatus === 'PLAYING' ? 'Restart' : 'Play Again'}</span>
+                    <span>{mStatus === 'PLAYING' ? 'Replay' : 'Play Again'}</span>
                   </button>
                 </div>
 
-                {/* Live Event Feed / End State Callout */}
+                {/* Live Engine Feedback Banner (Accepts & Rejections just like real workbench) */}
                 <div
                   className="p-3 rounded border text-xs sm:text-sm leading-relaxed"
                   style={{
                     backgroundColor:
                       mStatus === 'VICTORY'
                         ? 'rgba(121, 116, 14, 0.16)'
-                        : mStatus === 'CAUGHT' || mStatus === 'OUT_OF_TURNS'
+                        : !mLastOk || mStatus === 'CAUGHT' || mStatus === 'OUT_OF_TURNS'
                         ? 'rgba(204, 36, 29, 0.16)'
                         : 'var(--gb-bg1)',
                     borderColor:
                       mStatus === 'VICTORY'
                         ? 'var(--gb-green)'
-                        : mStatus === 'CAUGHT' || mStatus === 'OUT_OF_TURNS'
+                        : !mLastOk || mStatus === 'CAUGHT' || mStatus === 'OUT_OF_TURNS'
                         ? 'var(--gb-red)'
                         : 'var(--gb-bg2)',
                     color: 'var(--gb-fg0)',
@@ -1257,26 +1544,25 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                 >
                   <div className="font-mono text-xs font-bold mb-1">
                     {mStatus === 'VICTORY'
-                      ? `VICTORY · Final Score: ${finalScore} pts`
+                      ? `VICTORY · Net: ${netGameScore} · Workbench Score: ${workbenchScore}`
                       : mStatus === 'CAUGHT'
                       ? 'DEFEAT · Patrol Collision'
                       : mStatus === 'OUT_OF_TURNS'
                       ? 'DEFEAT · Deadline Reached'
-                      : `Turn ${mTurn} · Ready for Action`}
+                      : `Returned: ${mLastActionText}`}
                   </div>
                   <p>{mEventBanner}</p>
                 </div>
 
-                {/* D-Pad + Context Actions */}
+                {/* D-Pad + Runtime Action Buttons */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-                  {/* D-Pad */}
                   <div className="grid grid-cols-3 gap-1.5 max-w-[168px] mx-auto">
                     <div />
                     <button
                       type="button"
                       disabled={mStatus !== 'PLAYING'}
                       onClick={() => handleManualMove(-1, 0, 'MOVE_NORTH')}
-                      aria-label="Move North"
+                      aria-label="MOVE_NORTH"
                       className="p-2.5 rounded bg-[var(--gb-bg1)] border border-[var(--gb-bg2)] hover:border-[var(--gb-orange)] text-[var(--gb-fg0)] flex items-center justify-center cursor-pointer disabled:opacity-40"
                     >
                       <ArrowUp className="w-4 h-4" />
@@ -1286,7 +1572,7 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                       type="button"
                       disabled={mStatus !== 'PLAYING'}
                       onClick={() => handleManualMove(0, -1, 'MOVE_WEST')}
-                      aria-label="Move West"
+                      aria-label="MOVE_WEST"
                       className="p-2.5 rounded bg-[var(--gb-bg1)] border border-[var(--gb-bg2)] hover:border-[var(--gb-orange)] text-[var(--gb-fg0)] flex items-center justify-center cursor-pointer disabled:opacity-40"
                     >
                       <ArrowLeft className="w-4 h-4" />
@@ -1295,7 +1581,7 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                       type="button"
                       disabled={mStatus !== 'PLAYING'}
                       onClick={handleManualWait}
-                      title="WAIT 1 turn in place"
+                      title="WAIT 1 turn (W)"
                       className="p-2 rounded bg-[var(--gb-bg0-s)] border border-[var(--gb-bg2)] hover:border-[var(--gb-purple)] text-[var(--gb-purple)] font-mono text-[10px] font-bold flex items-center justify-center cursor-pointer disabled:opacity-40"
                     >
                       WAIT
@@ -1304,7 +1590,7 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                       type="button"
                       disabled={mStatus !== 'PLAYING'}
                       onClick={() => handleManualMove(0, 1, 'MOVE_EAST')}
-                      aria-label="Move East"
+                      aria-label="MOVE_EAST"
                       className="p-2.5 rounded bg-[var(--gb-bg1)] border border-[var(--gb-bg2)] hover:border-[var(--gb-orange)] text-[var(--gb-fg0)] flex items-center justify-center cursor-pointer disabled:opacity-40"
                     >
                       <ArrowRight className="w-4 h-4" />
@@ -1314,7 +1600,7 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                       type="button"
                       disabled={mStatus !== 'PLAYING'}
                       onClick={() => handleManualMove(1, 0, 'MOVE_SOUTH')}
-                      aria-label="Move South"
+                      aria-label="MOVE_SOUTH"
                       className="p-2.5 rounded bg-[var(--gb-bg1)] border border-[var(--gb-bg2)] hover:border-[var(--gb-orange)] text-[var(--gb-fg0)] flex items-center justify-center cursor-pointer disabled:opacity-40"
                     >
                       <ArrowDown className="w-4 h-4" />
@@ -1322,67 +1608,72 @@ export const DijkstraPatrolSimulator: React.FC = () => {
                     <div />
                   </div>
 
-                  {/* Special WorldAction Buttons */}
+                  {/* All 4 Special Actions remain clickable during play so teammates experience real rejections too */}
                   <div className="space-y-2">
                     <button
                       type="button"
-                      disabled={mStatus !== 'PLAYING' || !coinUnderfoot}
+                      disabled={mStatus !== 'PLAYING'}
                       onClick={handleManualCollect}
-                      className="w-full px-3 py-2 rounded font-mono text-xs font-bold flex items-center justify-between bg-[var(--gb-yellow)] text-[#1d2021] disabled:opacity-35 cursor-pointer"
+                      className={`w-full px-3 py-2 rounded font-mono text-xs font-bold flex items-center justify-between cursor-pointer disabled:opacity-40 border ${
+                        coinUnderfoot
+                          ? 'bg-[var(--gb-yellow)] text-[#1d2021] border-[var(--gb-orange)]'
+                          : 'bg-[var(--gb-bg1)] text-[var(--gb-fg-muted)] border-[var(--gb-bg2)]'
+                      }`}
                     >
                       <span className="flex items-center gap-1.5">
                         <Coins className="w-3.5 h-3.5" />
-                        COLLECT Coin
+                        COLLECT (C)
                       </span>
-                      <span>{coinUnderfoot ? `+${coinUnderfoot.value}` : '—'}</span>
+                      <span>{coinUnderfoot ? `+${coinUnderfoot.value}` : 'Need Coin'}</span>
                     </button>
 
                     <button
                       type="button"
-                      disabled={mStatus !== 'PLAYING' || !adjacentEnemy}
+                      disabled={mStatus !== 'PLAYING'}
                       onClick={handleManualEngage}
-                      className="w-full px-3 py-2 rounded font-mono text-xs font-bold flex items-center justify-between bg-[var(--gb-red)] text-[#fbf1c7] disabled:opacity-35 cursor-pointer"
+                      className={`w-full px-3 py-2 rounded font-mono text-xs font-bold flex items-center justify-between cursor-pointer disabled:opacity-40 border ${
+                        adjacentEnemy
+                          ? 'bg-[var(--gb-red)] text-[#fbf1c7] border-[var(--gb-fg0)]'
+                          : 'bg-[var(--gb-bg1)] text-[var(--gb-fg-muted)] border-[var(--gb-bg2)]'
+                      }`}
                     >
                       <span className="flex items-center gap-1.5">
                         <Swords className="w-3.5 h-3.5" />
-                        ENGAGE Enemy
+                        ENGAGE (G)
                       </span>
-                      <span>{adjacentEnemy ? `-${adjacentEnemy.penalty}` : '—'}</span>
+                      <span>{adjacentEnemy ? `-${adjacentEnemy.penalty}` : 'Stand Beside'}</span>
                     </button>
 
                     <button
                       type="button"
-                      disabled={mStatus !== 'PLAYING' || !onExitTile}
+                      disabled={mStatus !== 'PLAYING'}
                       onClick={handleManualExit}
-                      className="w-full px-3 py-2 rounded font-mono text-xs font-bold flex items-center justify-between bg-[var(--gb-aqua)] text-[#1d2021] disabled:opacity-35 cursor-pointer"
+                      className={`w-full px-3 py-2 rounded font-mono text-xs font-bold flex items-center justify-between cursor-pointer disabled:opacity-40 border ${
+                        onExitTile
+                          ? 'bg-[var(--gb-aqua)] text-[#1d2021] border-[var(--gb-fg0)]'
+                          : 'bg-[var(--gb-bg1)] text-[var(--gb-fg-muted)] border-[var(--gb-bg2)]'
+                      }`}
                     >
                       <span className="flex items-center gap-1.5">
                         <DoorOpen className="w-3.5 h-3.5" />
-                        Return EXIT
+                        EXIT (X)
                       </span>
-                      <span>{onExitTile ? 'READY' : '—'}</span>
+                      <span>{onExitTile ? 'READY' : 'Stand on Exit'}</span>
                     </button>
 
                     <button
                       type="button"
                       disabled={mStatus !== 'PLAYING'}
                       onClick={handleManualWait}
-                      className="w-full px-3 py-1.5 rounded font-mono text-xs font-semibold flex items-center justify-between bg-[var(--gb-bg1)] border border-[var(--gb-bg2)] text-[var(--gb-fg)] disabled:opacity-35 cursor-pointer"
+                      className="w-full px-3 py-1.5 rounded font-mono text-xs font-semibold flex items-center justify-between bg-[var(--gb-bg1)] border border-[var(--gb-bg2)] text-[var(--gb-fg)] disabled:opacity-40 cursor-pointer"
                     >
                       <span className="flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5 text-[var(--gb-purple)]" />
-                        WAIT 1 Turn
+                        WAIT (W)
                       </span>
-                      <span>+1 act</span>
+                      <span>+1 turn</span>
                     </button>
                   </div>
-                </div>
-
-                <div className="pt-2 border-t border-[var(--gb-bg2)] text-xs text-[var(--gb-fg-muted)] leading-relaxed">
-                  <strong>Notice how our game works:</strong> Walking onto a Coin or Exit does{' '}
-                  <strong>not</strong> auto-collect or auto-win — just like{' '}
-                  <code className="font-mono">src.api</code>, you must spend an explicit{' '}
-                  <code className="font-mono">COLLECT</code> or <code className="font-mono">EXIT</code> action!
                 </div>
               </div>
             ) : (
@@ -1441,7 +1732,7 @@ export const DijkstraPatrolSimulator: React.FC = () => {
 
                 <div className="gb-card-hard rounded-lg p-4 space-y-2.5 text-xs font-mono">
                   <div className="flex items-center justify-between text-[var(--gb-fg-muted)]">
-                    <span>STATE (pos, turn, defeated)</span>
+                    <span>DIJKSTRA NODE (pos, turn, defeated)</span>
                     <span className="text-[var(--gb-blue)]">
                       ({frame.agent.r},{frame.agent.c}), t={frame.turn},{' '}
                       {frame.defeated.length ? `{${frame.defeated.join(',')}}` : '∅'}
@@ -1466,6 +1757,85 @@ export const DijkstraPatrolSimulator: React.FC = () => {
             )}
           </div>
         </div>
+
+        {/* Live Synchronized Python Code + WorldSnapshot Panel (Shows EXACT Code Used Right Now!) */}
+        <div className="gb-card-hard rounded-lg p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 border-t border-[var(--gb-bg2)]">
+          <div className="lg:col-span-7 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+              <span className="flex items-center gap-1.5 text-[var(--gb-orange)] font-bold">
+                <Code2 className="w-4 h-4" />
+                CODE EXECUTED FOR THIS STEP
+              </span>
+              <span className="text-[var(--gb-aqua)] font-semibold">{activeCode.file}</span>
+            </div>
+            <div className="font-mono text-xs font-bold text-[var(--gb-yellow)]">
+              {activeCode.symbol}
+            </div>
+            <p className="text-xs sm:text-sm text-[var(--gb-fg)] leading-relaxed">
+              {activeCode.why}
+            </p>
+            <pre
+              className="rounded p-3 text-xs font-mono overflow-x-auto leading-relaxed border"
+              style={{
+                backgroundColor: 'var(--gb-code-bg)',
+                borderColor: 'var(--gb-code-border)',
+                color: 'var(--gb-fg0)',
+              }}
+            >
+              {activeCode.lines.join('\n')}
+            </pre>
+          </div>
+
+          <div className="lg:col-span-5 space-y-2.5">
+            <div className="text-xs font-mono font-bold text-[var(--gb-purple)]">
+              LIVE WorldSnapshot FIELDS PASSED TO choose_action()
+            </div>
+            <div
+              className="rounded p-3.5 text-xs font-mono space-y-1.5 border"
+              style={{
+                backgroundColor: 'var(--gb-bg0-s)',
+                borderColor: 'var(--gb-bg2)',
+              }}
+            >
+              <div>
+                <span className="text-[var(--gb-fg-muted)]">state.turn = </span>
+                <span className="text-[var(--gb-orange)] font-bold">{displayTurn}</span>
+              </div>
+              <div>
+                <span className="text-[var(--gb-fg-muted)]">state.agent_position = </span>
+                <span className="text-[var(--gb-green)] font-bold">
+                  Position({displayAgent.r}, {displayAgent.c})
+                </span>
+              </div>
+              <div>
+                <span className="text-[var(--gb-fg-muted)]">state.collected_artifact_ids = </span>
+                <span className="text-[var(--gb-yellow)]">
+                  ({displayCollected.map((id) => `"${id}"`).join(', ') || 'empty'})
+                </span>
+              </div>
+              <div>
+                <span className="text-[var(--gb-fg-muted)]">state.defeated_enemy_ids = </span>
+                <span className="text-[var(--gb-red)]">
+                  ({displayDefeated.map((id) => `"${id}"`).join(', ') || 'empty'})
+                </span>
+              </div>
+              <div>
+                <span className="text-[var(--gb-fg-muted)]">patrol_now / patrol_next = </span>
+                <span className="text-[var(--gb-purple)]">
+                  {scenario.patrols.length === 0
+                    ? 'none'
+                    : `(${displayPatrols[0].r},${displayPatrols[0].c}) -> (${nextPatrols[0].r},${nextPatrols[0].c})`}
+                </span>
+              </div>
+              <div>
+                <span className="text-[var(--gb-fg-muted)]">state.baseline_cost = </span>
+                <span className="text-[var(--gb-aqua)]">
+                  {scenario.baselineCost} (current total_cost = {totalCost})
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Instant Enemy Penalty Comparison Slider */}
@@ -1475,10 +1845,10 @@ export const DijkstraPatrolSimulator: React.FC = () => {
             <GameEnemySprite className="w-6 h-6 shrink-0" />
             <div>
               <h3 className="text-lg font-bold text-[var(--gb-fg0)]">
-                Quick Enemy Lab · See Why It&rsquo;s Dijkstra (Not BFS)
+                Quick Enemy Lab · Why Weighted Dijkstra Beats BFS
               </h3>
               <p className="text-xs text-[var(--gb-fg-muted)]">
-                Drag the Enemy Penalty slider (<code className="font-mono">0–8</code>) to watch the cheapest path flip at penalty &gt; 1.
+                Drag Enemy Penalty (<code className="font-mono">0–8</code>). At penalty &gt; 1, walking 2 extra tiles beats paying the ENGAGE penalty!
               </p>
             </div>
           </div>
