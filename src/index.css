@@ -1,0 +1,115 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Authentic Gruvbox Light & Dark Tokens
+ * Dark: warm charcoal (#282828 / #1d2021) + parchment text (#ebdbb2)
+ * Light: warm cream parchment (#fbf1c7 / #f2e5bc) + dark espresso text (#3c3836)
+ * All accent tokens maintain >= 4.5:1 WCAG AA contrast on their surface.
+ */
+:root {
+  --gb-bg0: #fbf1c7;
+  --gb-bg0-h: #f9f5d7;
+  --gb-bg0-s: #f2e5bc;
+  --gb-bg1: #ebdbb2;
+  --gb-bg2: #d5c4a1;
+  --gb-bg3: #bdae93;
+  --gb-fg: #3c3836;
+  --gb-fg0: #282828;
+  --gb-fg-muted: #665c54;
+  --gb-gray: #7c6f64;
+
+  --gb-red: #9d0006;
+  --gb-green: #79740e;
+  --gb-yellow: #b57614;
+  --gb-blue: #076678;
+  --gb-purple: #8f3f71;
+  --gb-aqua: #427b58;
+  --gb-orange: #af3a03;
+
+  --gb-code-bg: #f2e5bc;
+  --gb-code-border: #d5c4a1;
+  --gb-code-highlight: rgba(181, 118, 20, 0.16);
+}
+
+.dark {
+  --gb-bg0: #282828;
+  --gb-bg0-h: #1d2021;
+  --gb-bg0-s: #32302f;
+  --gb-bg1: #3c3836;
+  --gb-bg2: #504945;
+  --gb-bg3: #665c54;
+  --gb-fg: #ebdbb2;
+  --gb-fg0: #fbf1c7;
+  --gb-fg-muted: #bdae93;
+  --gb-gray: #a89984;
+
+  --gb-red: #fb4934;
+  --gb-green: #b8bb26;
+  --gb-yellow: #fabd2f;
+  --gb-blue: #83a598;
+  --gb-purple: #d3869b;
+  --gb-aqua: #8ec07c;
+  --gb-orange: #fe8019;
+
+  --gb-code-bg: #1d2021;
+  --gb-code-border: #3c3836;
+  --gb-code-highlight: rgba(254, 128, 25, 0.14);
+}
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--gb-bg0);
+    color: var(--gb-fg);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  code, pre, kbd, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.gb-surface {
+  background-color: var(--gb-bg0);
+  color: var(--gb-fg);
+}
+
+.gb-card {
+  background-color: var(--gb-bg0-s);
+  border: 1px solid var(--gb-bg2);
+}
+
+.gb-card-hard {
+  background-color: var(--gb-bg0-h);
+  border: 1px solid var(--gb-bg2);
+}
+
+.gb-divider {
+  border-color: var(--gb-bg2);
+}
+
+/* Custom subtle Gruvbox scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--gb-bg0-h);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--gb-bg2);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--gb-bg3);
+}

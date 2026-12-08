@@ -1,0 +1,6 @@
+{
+  "name": "ITCC47 Ultra Project — Defense & Algorithm Field Guide",
+  "description": "Interactive Gruvbox study companion explaining src/student/ Python modules, procedural tree generation, Dijkstra patrol pathfinding, and ITCC47 DSA lecture proofs for project defense.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
