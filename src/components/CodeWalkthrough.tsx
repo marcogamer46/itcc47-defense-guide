@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Code2 } from 'lucide-react';
 import { STUDENT_FILES } from '../data/studentFiles';
 
@@ -144,6 +144,18 @@ function tokenizePythonLine(line: string): Token[] {
 export const CodeWalkthrough: React.FC = () => {
   const [selectedFileId, setSelectedFileId] = useState<string>('controller');
   const [selectedAnnotationIndex, setSelectedAnnotationIndex] = useState<number>(0);
+
+  useEffect(() => {
+    const onOpenFile = (e: Event) => {
+      const custom = e as CustomEvent<string>;
+      if (custom.detail && STUDENT_FILES.some((f) => f.id === custom.detail)) {
+        setSelectedFileId(custom.detail);
+        setSelectedAnnotationIndex(0);
+      }
+    };
+    window.addEventListener('open-student-file', onOpenFile);
+    return () => window.removeEventListener('open-student-file', onOpenFile);
+  }, []);
 
   const fileDoc = useMemo(
     () => STUDENT_FILES.find((f) => f.id === selectedFileId) ?? STUDENT_FILES[0],

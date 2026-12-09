@@ -1,122 +1,426 @@
 import React, { useState } from 'react';
-import { Play, RotateCcw } from 'lucide-react';
+import { ArrowRight, Code2, ExternalLink, Play, RotateCcw } from 'lucide-react';
 
-export type DiagramNodeId =
+export type DiagramSelectionId =
   | 'terrain'
   | 'level'
   | 'character'
   | 'artifact'
   | 'enemy'
   | 'engine'
-  | 'controller';
+  | 'controller'
+  | 'wire-di'
+  | 'wire-entities'
+  | 'wire-leveldef'
+  | 'wire-snapshot'
+  | 'wire-action';
 
-interface NodeMeta {
-  id: DiagramNodeId;
+interface SelectionMeta {
+  id: DiagramSelectionId;
+  kind: 'File Node' | 'Connection Wire';
   title: string;
-  file: string;
-  phase: 'Setup (Once per Seed)' | 'Validation Wrapper' | 'Engine Runtime' | 'Turn Loop (Every Tick)';
+  subtitle: string;
   accent: string;
+  highlightNodes: DiagramSelectionId[];
   connectsFrom: string;
   connectsTo: string;
-  codeLine: string;
-  plainEnglish: string;
+  howConnected: string;
+  leftCodeTitle: string;
+  leftCode: string[];
+  rightCodeTitle: string;
+  rightCode: string[];
+  walkthroughFileId?: 'character' | 'artifact' | 'enemy' | 'terrain_generator' | 'level_generator' | 'controller';
 }
 
-const NODE_DETAILS: Record<DiagramNodeId, NodeMeta> = {
+const SELECTION_DETAILS: Record<DiagramSelectionId, SelectionMeta> = {
   terrain: {
     id: 'terrain',
+    kind: 'File Node',
     title: 'TerrainGenerator',
-    file: 'src/student/terrain_generator.py',
-    phase: 'Setup (Once per Seed)',
+    subtitle: 'src/student/terrain_generator.py',
     accent: 'var(--gb-aqua)',
-    connectsFrom: 'TerrainGenerationSpec + int seed (from caller / LevelGenerator)',
-    connectsTo: 'Injected into LevelGenerator.__init__(terrain_generator) -> outputs Terrain ("." / "#")',
-    codeLine: 'terrain = self._generator.generate_terrain(spec.terrain_spec, seed)',
-    plainEnglish:
-      'Draws ONLY the floor (.) and wall (#) layout using a local Random(seed). Has zero knowledge of coins, enemies, or start/exit.',
+    highlightNodes: ['terrain', 'level', 'wire-di'],
+    connectsFrom: 'TerrainGenerationSpec + int seed',
+    connectsTo: 'LevelGenerator (injected via TerrainGeneratorContract)',
+    howConnected:
+      'TerrainGenerator never imports LevelGenerator or enemies. It receives (specification, seed), creates a local random.Random(seed), carves acyclic "." floor cells via _grow_tree(..., acyclic=True), and returns an immutable Terrain grid.',
+    leftCodeTitle: 'Inside src/student/terrain_generator.py (lines 47–108)',
+    leftCode: [
+      'def _grow_tree(self, rng, rows, columns, target, acyclic=False):',
+      '    if acyclic and len(connections) != 1:',
+      '        continue  # guarantees zero loops!',
+      '',
+      'def generate_terrain(self, specification, seed: int) -> Terrain:',
+      '    rng = random.Random(seed)  # deterministic across runs',
+      '    opened = self._grow_tree(rng, rows, columns, target, acyclic=True)',
+      '    return Terrain(terrain_rows=tuple("".join(row) for row in grid))',
+    ],
+    rightCodeTitle: 'Where it connects -> src/student/level_generator.py',
+    rightCode: [
+      'class LevelGenerator:',
+      '    def __init__(self, terrain_generator: TerrainGeneratorContract):',
+      '        self._generator = terrain_generator  # injected!',
+      '',
+      '    def generate_level(self, specification, seed: int):',
+      '        terrain = self._generator.generate_terrain(spec.terrain_spec, seed)',
+    ],
+    walkthroughFileId: 'terrain_generator',
   },
   level: {
     id: 'level',
+    kind: 'File Node',
     title: 'LevelGenerator',
-    file: 'src/student/level_generator.py',
-    phase: 'Setup (Once per Seed)',
+    subtitle: 'src/student/level_generator.py',
     accent: 'var(--gb-green)',
-    connectsFrom: 'Terrain from TerrainGenerator + LevelSpecification + seed',
-    connectsTo: 'Creates CharacterDefinition, ArtifactDefinition[], EnemyDefinition[] -> outputs LevelDefinition',
-    codeLine: 'return LevelDefinition(level_id=..., terrain=terrain, start=start, exit=exit_pos, ...)',
-    plainEnglish:
-      'Receives the maze from TerrainGenerator (via Dependency Injection), chooses Start & Exit endpoints, and safely spawns artifacts and static enemies.',
+    highlightNodes: ['level', 'terrain', 'engine', 'wire-di', 'wire-entities', 'wire-leveldef'],
+    connectsFrom: 'Terrain (from injected TerrainGenerator) + LevelSpecification + seed',
+    connectsTo: 'src.api Runtime (outputs immutable LevelDefinition)',
+    howConnected:
+      'LevelGenerator acts as the world assembler: it calls self._generator.generate_terrain(...) to get the floor layout, picks Start/Exit endpoints, creates validated CharacterDefinition / ArtifactDefinition / EnemyDefinition objects, and hands the finished LevelDefinition to the engine.',
+    leftCodeTitle: 'Inside src/student/level_generator.py',
+    leftCode: [
+      'def generate_level(self, specification, seed: int) -> LevelDefinition:',
+      '    rng = random.Random(seed)',
+      '    terrain = self._generator.generate_terrain(spec.terrain_spec, seed)',
+      '    open_tiles = self._open_tiles(terrain)',
+      '    start, exit_pos = self._pick_endpoints(rng, spec, terrain, open_tiles)',
+      '    artifacts, enemies = self._place_entities(rng, spec, open_tiles, start, exit_pos)',
+      '    return LevelDefinition(terrain=terrain, start=start, exit=exit_pos, ...)',
+    ],
+    rightCodeTitle: 'What receives this -> src.api LevelDefinition',
+    rightCode: [
+      '# Host engine stores the immutable LevelDefinition for the run:',
+      '@dataclass(frozen=True) class LevelDefinition:',
+      '    terrain: Terrain',
+      '    start: Position',
+      '    exit: Position',
+      '    character: CharacterDefinition',
+      '    artifacts: tuple[ArtifactDefinition, ...]',
+      '    enemies: tuple[EnemyDefinition, ...]',
+    ],
+    walkthroughFileId: 'level_generator',
   },
   character: {
     id: 'character',
+    kind: 'File Node',
     title: 'Character',
-    file: 'src/student/character.py',
-    phase: 'Validation Wrapper',
+    subtitle: 'src/student/character.py',
     accent: 'var(--gb-blue)',
-    connectsFrom: 'agent_id: str (via CharacterDefinition)',
-    connectsTo: 'src.api adapter converts Character -> CharacterDefinition inside LevelDefinition',
-    codeLine: 'self._definition = CharacterDefinition(agent_id)',
-    plainEnglish:
-      'Holds only the validated read-only agent_id. Current player row/col lives in WorldSnapshot, not here.',
+    highlightNodes: ['character', 'level', 'wire-entities'],
+    connectsFrom: 'agent_id: str -> CharacterDefinition(agent_id)',
+    connectsTo: 'Adapted into LevelDefinition.character -> read as state.agent_id',
+    howConnected:
+      'Character is a fail-fast identity wrapper. It validates agent_id using src.api.CharacterDefinition at creation, then exposes a read-only @property. Movement coordinates never live here — the engine tracks position inside WorldSnapshot.agent_position.',
+    leftCodeTitle: 'Full code in src/student/character.py',
+    leftCode: [
+      'from src.api import CharacterDefinition',
+      '',
+      'class Character:',
+      '    def __init__(self, agent_id: str) -> None:',
+      '        self._definition = CharacterDefinition(agent_id)',
+      '        self._agent_id = self._definition.agent_id',
+      '',
+      '    @property',
+      '    def agent_id(self) -> str:',
+      '        return self._agent_id',
+    ],
+    rightCodeTitle: 'Connected runtime check -> src/api + controller.py',
+    rightCode: [
+      '# In level_generator.py:',
+      'character=CharacterDefinition(specification.agent_id)',
+      '',
+      '# During play, position comes ONLY from WorldSnapshot:',
+      'def choose_action(self, state: WorldSnapshot, agent_id: str):',
+      '    position = state.agent_position  # single source of truth',
+    ],
+    walkthroughFileId: 'character',
   },
   artifact: {
     id: 'artifact',
+    kind: 'File Node',
     title: 'Artifact',
-    file: 'src/student/artifact.py',
-    phase: 'Validation Wrapper',
+    subtitle: 'src/student/artifact.py',
     accent: 'var(--gb-yellow)',
-    connectsFrom: 'artifact_id, Position, value >= 0 (via ArtifactDefinition)',
-    connectsTo: 'Read by level.artifacts in WorldSnapshot -> collected by controller.py',
-    codeLine: 'definition = ArtifactDefinition(artifact_id, position, value)',
-    plainEnglish:
-      'Validates coin ID, tile position, and nonnegative point value. Collected IDs are tracked by the engine in WorldSnapshot.collected_artifact_ids.',
+    highlightNodes: ['artifact', 'level', 'wire-entities'],
+    connectsFrom: 'artifact_id, Position, value >= 0 -> ArtifactDefinition',
+    connectsTo: 'Placed by LevelGenerator -> collected in controller.py via COLLECT',
+    howConnected:
+      'Artifact validates nonnegative coin values up front using ArtifactDefinition and exposes read-only getters. Whether a coin has been picked up is stored by the engine in state.collected_artifact_ids — never inside Artifact itself.',
+    leftCodeTitle: 'Inside src/student/artifact.py',
+    leftCode: [
+      'from src.api import ArtifactDefinition, Position',
+      '',
+      'class Artifact:',
+      '    def __init__(self, artifact_id: str, position: Position, value: int):',
+      '        definition = ArtifactDefinition(artifact_id, position, value)',
+      '        self._artifact_id = definition.artifact_id',
+      '        self._position = definition.position',
+      '        self._value = definition.value',
+    ],
+    rightCodeTitle: 'Connected pickup logic -> src/student/controller.py',
+    rightCode: [
+      'for artifact in state.level.artifacts:',
+      '    if (artifact.artifact_id not in state.collected_artifact_ids',
+      '            and artifact.position == position',
+      '            and position not in self._patrol_cells(state, state.turn + 1)):',
+      '        return WorldAction(WorldActionType.COLLECT, target_id=artifact.artifact_id)',
+    ],
+    walkthroughFileId: 'artifact',
   },
   enemy: {
     id: 'enemy',
+    kind: 'File Node',
     title: 'Enemy',
-    file: 'src/student/enemy.py',
-    phase: 'Validation Wrapper',
+    subtitle: 'src/student/enemy.py',
     accent: 'var(--gb-red)',
-    connectsFrom: 'enemy_id, Position, encounter_penalty >= 0 (via EnemyDefinition)',
-    connectsTo: 'Read by level.enemies in WorldSnapshot -> weighted by controller.py (_plan)',
-    codeLine: 'definition = EnemyDefinition(enemy_id, position, encounter_penalty)',
-    plainEnglish:
-      'Validates static blocker ID, tile position, and nonnegative penalty. Controller pays 1 + encounter_penalty when ENGAGEing.',
+    highlightNodes: ['enemy', 'level', 'wire-entities'],
+    connectsFrom: 'enemy_id, Position, encounter_penalty >= 0 -> EnemyDefinition',
+    connectsTo: 'Placed by LevelGenerator -> weighted in controller.py Dijkstra _plan()',
+    howConnected:
+      'Enemy validates static blocker data through EnemyDefinition (no HP or random combat). During the game, controller.py reads state.level.enemies and treats undefeated enemies as walls for plain MOVE, only allowing entry after paying ENGAGE (+1 action + encounter_penalty).',
+    leftCodeTitle: 'Inside src/student/enemy.py',
+    leftCode: [
+      'from src.api import EnemyDefinition, Position',
+      '',
+      'class Enemy:',
+      '    def __init__(self, enemy_id: str, position: Position, encounter_penalty: int):',
+      '        definition = EnemyDefinition(enemy_id, position, encounter_penalty)',
+      '        self._enemy_id = definition.enemy_id',
+      '        self._position = definition.position',
+      '        self._encounter_penalty = definition.encounter_penalty',
+    ],
+    rightCodeTitle: 'Connected Dijkstra weight -> src/student/controller.py',
+    rightCode: [
+      'node = (position, turn + 1, defeated | {enemy.enemy_id})',
+      'step_cost = cost + 1 + enemy.encounter_penalty',
+      'if step_cost < dist.get(node, float("inf")):',
+      '    dist[node] = step_cost',
+      '    previous[node] = (current, WorldActionType.ENGAGE, enemy.enemy_id)',
+    ],
+    walkthroughFileId: 'enemy',
   },
   engine: {
     id: 'engine',
-    title: 'src.api Runtime Engine',
-    file: 'src/api/_values.py & Host Loop',
-    phase: 'Engine Runtime',
+    kind: 'File Node',
+    title: 'src.api Game Engine Loop',
+    subtitle: 'src/api/_values.py (Host Runtime)',
     accent: 'var(--gb-purple)',
-    connectsFrom: 'LevelDefinition (at turn 0) + WorldAction (returned every turn by controller.py)',
-    connectsTo: 'Sends fresh immutable WorldSnapshot -> AgentController.choose_action(state, agent_id)',
-    codeLine: 'WorldSnapshot(level=..., agent_position=..., turn=..., defeated_enemy_ids=...)',
-    plainEnglish:
-      'Owns the clock and rules: validates moves at action start, applies COLLECT/ENGAGE/EXIT, steps patrols (+1 turn), checks collisions, and sends the next snapshot.',
+    highlightNodes: ['engine', 'level', 'controller', 'wire-leveldef', 'wire-snapshot', 'wire-action'],
+    connectsFrom: 'LevelDefinition (start) + WorldAction (returned by AgentController)',
+    connectsTo: 'WorldSnapshot -> AgentController.choose_action(state, agent_id)',
+    howConnected:
+      'The provided runtime engine receives your LevelDefinition once at the start, then runs a strict turn loop: it emits an immutable WorldSnapshot, receives one WorldAction from controller.py, validates occupancy at action start, applies the action, advances patrols by +1 turn, and repeats until EXIT or collision.',
+    leftCodeTitle: 'WorldSnapshot emitted each turn (src/api/_values.py)',
+    leftCode: [
+      '@dataclass(frozen=True) class WorldSnapshot:',
+      '    level: LevelDefinition',
+      '    agent_position: Position',
+      '    turn: int',
+      '    collected_artifact_ids: tuple[str, ...]',
+      '    defeated_enemy_ids: tuple[str, ...]',
+      '    baseline_cost: int',
+      '    max_turns: int',
+    ],
+    rightCodeTitle: 'Engine loop calling src/student/controller.py',
+    rightCode: [
+      '# Host workbench loop every tick:',
+      'action = controller.choose_action(snapshot, agent_id)',
+      '# 1. Validate action against occupancy at snapshot.turn',
+      '# 2. If EXIT on exit tile -> complete run BEFORE patrols step',
+      '# 3. Else apply Move/Collect/Engage -> advance patrols -> check collision',
+    ],
+    walkthroughFileId: 'controller',
   },
   controller: {
     id: 'controller',
+    kind: 'File Node',
     title: 'AgentController',
-    file: 'src/student/controller.py',
-    phase: 'Turn Loop (Every Tick)',
+    subtitle: 'src/student/controller.py',
     accent: 'var(--gb-orange)',
-    connectsFrom: 'Immutable WorldSnapshot (from src.api Engine)',
-    connectsTo: 'Returns one WorldAction -> loops back into src.api Engine every turn',
-    codeLine: 'return WorldAction(action_type=action_type, target_id=target_id)',
-    plainEnglish:
-      'Checks EXIT -> safe COLLECT -> otherwise runs weighted Dijkstra (_plan) over (pos, turn, defeated) avoiding patrols at turn and turn+1, then returns 1 action.',
+    highlightNodes: ['controller', 'engine', 'wire-snapshot', 'wire-action'],
+    connectsFrom: 'WorldSnapshot + agent_id (from src.api Engine)',
+    connectsTo: 'Returns one WorldAction back into src.api Engine',
+    howConnected:
+      'Every turn, the engine calls choose_action(state, agent_id). AgentController checks EXIT first, safe COLLECT second, and otherwise runs weighted heapq Dijkstra (_plan) over (position, turn, defeated) states to pick the lowest-cost safe next WorldAction.',
+    leftCodeTitle: 'Decision tree in choose_action() (controller.py)',
+    leftCode: [
+      'def choose_action(self, state, agent_id) -> WorldAction:',
+      '    if state.agent_position == state.level.exit:',
+      '        return WorldAction(action_type=WorldActionType.EXIT)',
+      '    # Check safe artifact pickup on current tile:',
+      '    if artifact_on_tile and not patrol_arrives_next_turn:',
+      '        return WorldAction(WorldActionType.COLLECT, target_id=artifact.artifact_id)',
+      '    plan = self._plan(state)',
+      '    action_type, target_id = plan[0]',
+      '    return WorldAction(action_type=action_type, target_id=target_id)',
+    ],
+    rightCodeTitle: 'Dijkstra state & patrol check in _plan()',
+    rightCode: [
+      'start = (state.agent_position, state.turn, frozenset(state.defeated_enemy_ids))',
+      'patrol_now = self._patrol_cells(state, turn)',
+      'patrol_next = self._patrol_cells(state, turn + 1)',
+      'if step in patrol_now or step in patrol_next: continue',
+      'heapq.heappush(pending, (cost + 1, (step, turn + 1, defeated)))',
+    ],
+    walkthroughFileId: 'controller',
+  },
+
+  /* ---- CLICKABLE CONNECTION WIRES ---- */
+  'wire-di': {
+    id: 'wire-di',
+    kind: 'Connection Wire',
+    title: 'Wire 1 · Dependency Injection (TerrainGenerator -> LevelGenerator)',
+    subtitle: 'terrain_generator.py  ===>  level_generator.py',
+    accent: 'var(--gb-aqua)',
+    highlightNodes: ['terrain', 'level', 'wire-di'],
+    connectsFrom: 'TerrainGenerator.generate_terrain(spec, seed) -> Terrain',
+    connectsTo: 'LevelGenerator.__init__(self, terrain_generator: TerrainGeneratorContract)',
+    howConnected:
+      'LevelGenerator does NOT create TerrainGenerator() inside itself! Instead, whoever runs the code passes a TerrainGenerator instance into LevelGenerator.__init__. That lets the grading workbench plug in its own reference terrain generator to test LevelGenerator independently.',
+    leftCodeTitle: 'Sender: terrain_generator.py',
+    leftCode: [
+      'def generate_terrain(self, specification: TerrainGenerationSpec, seed: int) -> Terrain:',
+      '    rng = random.Random(seed)',
+      '    ...',
+      '    return Terrain(terrain_rows=tuple("".join(entry) for entry in grid))',
+    ],
+    rightCodeTitle: 'Receiver: level_generator.py',
+    rightCode: [
+      'def __init__(self, terrain_generator: TerrainGeneratorContract) -> None:',
+      '    self._generator = terrain_generator  # Dependency Injection!',
+      '',
+      'def generate_level(self, specification: LevelSpecification, seed: int) -> LevelDefinition:',
+      '    terrain = self._generator.generate_terrain(specification.terrain_spec, seed)',
+    ],
+    walkthroughFileId: 'level_generator',
+  },
+  'wire-entities': {
+    id: 'wire-entities',
+    kind: 'Connection Wire',
+    title: 'Wire 2 · Canonical Definition Builders (Entities -> LevelGenerator)',
+    subtitle: 'character.py + artifact.py + enemy.py  ===>  level_generator.py',
+    accent: 'var(--gb-yellow)',
+    highlightNodes: ['character', 'artifact', 'enemy', 'level', 'wire-entities'],
+    connectsFrom: 'CharacterDefinition, ArtifactDefinition, EnemyDefinition',
+    connectsTo: 'Packed into LevelDefinition inside LevelGenerator.generate_level()',
+    howConnected:
+      'Both our entity classes and LevelGenerator rely on the same canonical src.api Definition records. That guarantees blank IDs, invalid coordinates, negative coin values, or negative enemy penalties fail immediately everywhere in the pipeline.',
+    leftCodeTitle: 'Entity wrappers (character.py / artifact.py / enemy.py)',
+    leftCode: [
+      'CharacterDefinition(agent_id)',
+      'ArtifactDefinition(artifact_id, position, value)',
+      'EnemyDefinition(enemy_id, position, encounter_penalty)',
+    ],
+    rightCodeTitle: 'Used inside level_generator.py',
+    rightCode: [
+      'artifacts.append(ArtifactDefinition(f"ART-{index + 1}", Position(*tile), value))',
+      'enemies.append(EnemyDefinition(f"ENM-{index + 1}", Position(*tile), penalty))',
+      'return LevelDefinition(..., character=CharacterDefinition(specification.agent_id),',
+      '                       artifacts=tuple(artifacts), enemies=tuple(enemies))',
+    ],
+    walkthroughFileId: 'level_generator',
+  },
+  'wire-leveldef': {
+    id: 'wire-leveldef',
+    kind: 'Connection Wire',
+    title: 'Wire 3 · World Handoff (LevelGenerator -> src.api Engine)',
+    subtitle: 'level_generator.py  ===>  src.api Game Engine',
+    accent: 'var(--gb-green)',
+    highlightNodes: ['level', 'engine', 'wire-leveldef'],
+    connectsFrom: 'LevelGenerator.generate_level(spec, seed)',
+    connectsTo: 'src.api Engine initializes Turn 0 WorldSnapshot',
+    howConnected:
+      'Runs once when a level starts. LevelGenerator hands the immutable LevelDefinition (maze grid, Start, Exit, coins, enemies) to the engine. From that point on, the engine never asks LevelGenerator again—it freezes that level and begins the turn loop.',
+    leftCodeTitle: 'Output of level_generator.py',
+    leftCode: [
+      'return LevelDefinition(',
+      '    level_id=specification.level_id,',
+      '    terrain=terrain, start=start, exit=exit_pos,',
+      '    character=CharacterDefinition(specification.agent_id),',
+      '    artifacts=artifacts, enemies=enemies,',
+      ')',
+    ],
+    rightCodeTitle: 'Engine creates initial Turn 0 WorldSnapshot',
+    rightCode: [
+      'WorldSnapshot(',
+      '    level=level_definition,',
+      '    agent_position=level_definition.start,',
+      '    turn=0, collected_artifact_ids=(), defeated_enemy_ids=()',
+      ')',
+    ],
+    walkthroughFileId: 'level_generator',
+  },
+  'wire-snapshot': {
+    id: 'wire-snapshot',
+    kind: 'Connection Wire',
+    title: 'Wire 4 · Turn State Feed (src.api Engine -> AgentController)',
+    subtitle: 'src.api WorldSnapshot  ===>  controller.py choose_action()',
+    accent: 'var(--gb-purple)',
+    highlightNodes: ['engine', 'controller', 'wire-snapshot'],
+    connectsFrom: 'Immutable WorldSnapshot emitted by src.api Engine every turn',
+    connectsTo: 'AgentController.choose_action(self, state: WorldSnapshot, agent_id: str)',
+    howConnected:
+      'Every single turn, the engine builds a brand-new read-only WorldSnapshot containing your current Position, turn number, collected coins, defeated enemies, and patrol schedules, and passes it into controller.py.',
+    leftCodeTitle: 'Engine passes WorldSnapshot to student controller',
+    leftCode: [
+      '# Snapshot fields available to controller.py:',
+      'state.agent_position           # where you are NOW',
+      'state.turn                     # current clock tick',
+      'state.collected_artifact_ids   # coins already grabbed',
+      'state.defeated_enemy_ids       # static enemies already cleared',
+      'state.level.patrols            # patrol routes & initial_phase',
+    ],
+    rightCodeTitle: 'controller.py consumes WorldSnapshot',
+    rightCode: [
+      'def choose_action(self, state: WorldSnapshot, agent_id: str) -> WorldAction:',
+      '    position = state.agent_position',
+      '    start_defeated = frozenset(state.defeated_enemy_ids)',
+      '    patrol_now = self._patrol_cells(state, state.turn)',
+      '    patrol_next = self._patrol_cells(state, state.turn + 1)',
+    ],
+    walkthroughFileId: 'controller',
+  },
+  'wire-action': {
+    id: 'wire-action',
+    kind: 'Connection Wire',
+    title: 'Wire 5 · Action Return Loop (AgentController -> src.api Engine)',
+    subtitle: 'controller.py WorldAction  ===>  src.api Engine (Next Turn)',
+    accent: 'var(--gb-orange)',
+    highlightNodes: ['controller', 'engine', 'wire-action'],
+    connectsFrom: 'AgentController.choose_action() returns 1 WorldAction',
+    connectsTo: 'src.api Engine validates, moves explorer, steps patrols, and sends next WorldSnapshot',
+    howConnected:
+      'This dotted orange feedback arrow closes the game loop! controller.py returns exactly ONE WorldAction (MOVE_*, COLLECT, ENGAGE, WAIT, or EXIT). The engine checks if it is legal at turn t, advances patrols to turn t+1, and sends back the next WorldSnapshot until EXIT completes the run.',
+    leftCodeTitle: 'Returned by src/student/controller.py',
+    leftCode: [
+      '# Must return one WorldAction object (never a plain string):',
+      'return WorldAction(action_type=WorldActionType.EXIT)',
+      'return WorldAction(action_type=WorldActionType.COLLECT, target_id=art_id)',
+      'return WorldAction(action_type=WorldActionType.ENGAGE, target_id=enemy_id)',
+      'return WorldAction(action_type=action_type, target_id=target_id)',
+    ],
+    rightCodeTitle: 'Processed by src.api Engine for turn + 1',
+    rightCode: [
+      '# Engine turn-tick sequence:',
+      '# 1. Validate action against occupancy at state.turn',
+      '# 2. If EXIT on exit tile -> WIN before patrols move!',
+      '# 3. Else apply Move/Collect/Engage -> increment state.turn += 1',
+      '# 4. Advance all patrols: (initial_phase + turn) % len(positions)',
+    ],
+    walkthroughFileId: 'controller',
   },
 };
 
-const FLOW_STEPS: { id: DiagramNodeId; label: string }[] = [
-  { id: 'terrain', label: '1. Carve Maze (terrain_generator.py)' },
-  { id: 'level', label: '2. Assemble World (level_generator.py)' },
-  { id: 'character', label: '3a. Validate Explorer (character.py)' },
-  { id: 'artifact', label: '3b. Validate Coins (artifact.py)' },
-  { id: 'enemy', label: '3c. Validate Enemies (enemy.py)' },
-  { id: 'engine', label: '4. Engine Emits WorldSnapshot (src.api)' },
-  { id: 'controller', label: '5. Pick Action & Loop (controller.py)' },
+const FLOW_ORDER: DiagramSelectionId[] = [
+  'terrain',
+  'wire-di',
+  'level',
+  'wire-entities',
+  'wire-leveldef',
+  'engine',
+  'wire-snapshot',
+  'controller',
+  'wire-action',
 ];
 
 interface CodeConnectionDiagramProps {
@@ -124,46 +428,61 @@ interface CodeConnectionDiagramProps {
 }
 
 export const CodeConnectionDiagram: React.FC<CodeConnectionDiagramProps> = ({ compact = false }) => {
-  const [selected, setSelected] = useState<DiagramNodeId>('controller');
-  const [flowIdx, setFlowIdx] = useState<number>(6);
-  const active = NODE_DETAILS[selected];
+  const [selected, setSelected] = useState<DiagramSelectionId>('wire-di');
+  const [flowIdx, setFlowIdx] = useState<number>(1);
+  const active = SELECTION_DETAILS[selected];
 
-  const handleSelect = (id: DiagramNodeId) => {
+  const handleSelect = (id: DiagramSelectionId) => {
     setSelected(id);
-    const idx = FLOW_STEPS.findIndex((s) => s.id === id);
+    const idx = FLOW_ORDER.indexOf(id);
     if (idx !== -1) setFlowIdx(idx);
   };
 
   const handleNextFlow = () => {
-    const next = (flowIdx + 1) % FLOW_STEPS.length;
+    const next = (flowIdx + 1) % FLOW_ORDER.length;
     setFlowIdx(next);
-    setSelected(FLOW_STEPS[next].id);
+    setSelected(FLOW_ORDER[next]);
   };
 
-  const nodeBoxProps = (id: DiagramNodeId) => {
+  const handleJumpToWalkthrough = (fileId?: string) => {
+    if (!fileId) return;
+    window.dispatchEvent(new CustomEvent('open-student-file', { detail: fileId }));
+    const el = document.getElementById('code');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const isHighlighted = (id: DiagramSelectionId) =>
+    selected === id || active.highlightNodes.includes(id);
+
+  const nodeBoxProps = (id: DiagramSelectionId) => {
     const isSel = selected === id;
+    const isRel = active.highlightNodes.includes(id);
     return {
       onClick: () => handleSelect(id),
       style: { cursor: 'pointer' },
-      stroke: isSel ? NODE_DETAILS[id].accent : 'var(--gb-bg3)',
-      strokeWidth: isSel ? 3 : 1.75,
+      stroke: isSel ? SELECTION_DETAILS[id].accent : isRel ? active.accent : 'var(--gb-bg3)',
+      strokeWidth: isSel ? 3.2 : isRel ? 2.2 : 1.5,
       fill: isSel ? 'var(--gb-bg1)' : 'var(--gb-bg0-h)',
     };
   };
 
-  const wireColor = (from: DiagramNodeId, to: DiagramNodeId, defaultColor: string) =>
-    selected === from || selected === to ? NODE_DETAILS[selected].accent : defaultColor;
+  const wireStroke = (wireId: DiagramSelectionId, baseColor: string) =>
+    isHighlighted(wireId) ? SELECTION_DETAILS[wireId].accent : baseColor;
+
+  const wireWidth = (wireId: DiagramSelectionId) => (selected === wireId ? 4 : isHighlighted(wireId) ? 3 : 2);
 
   return (
     <div className="gb-card rounded-lg p-5 sm:p-6 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[var(--gb-bg2)] pb-4">
         <div>
           <h3 className="text-lg sm:text-xl font-bold text-[var(--gb-fg0)]">
-            Visual Code Connection Map ({compact ? 'KISS View' : 'Click Any File Box or Trace Step-by-Step'})
+            Interactive Code Connection Diagram ({compact ? 'KISS View' : 'Click Any Box or Arrow'})
           </h3>
           <p className="text-xs text-[var(--gb-fg-muted)]">
-            Shows exactly how the 6 <code className="font-mono">src/student/</code> files feed into{' '}
-            <code className="font-mono">src.api</code> and loop every turn.
+            Click any <strong className="text-[var(--gb-fg0)]">file box</strong> OR any{' '}
+            <strong className="text-[var(--gb-orange)]">connection arrow</strong> in the diagram to see the exact Python code running across it.
           </p>
         </div>
 
@@ -174,7 +493,7 @@ export const CodeConnectionDiagram: React.FC<CodeConnectionDiagramProps> = ({ co
             className="px-3 py-1.5 rounded font-mono text-xs font-bold bg-[var(--gb-orange)] text-[#1d2021] hover:opacity-90 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
           >
             <Play className="w-3.5 h-3.5" />
-            <span>Step Flow ({flowIdx + 1}/{FLOW_STEPS.length})</span>
+            <span>Trace Next ({flowIdx + 1}/{FLOW_ORDER.length})</span>
           </button>
           <button
             type="button"
@@ -188,13 +507,13 @@ export const CodeConnectionDiagram: React.FC<CodeConnectionDiagramProps> = ({ co
         </div>
       </div>
 
-      {/* Responsive Interactive SVG Graph */}
+      {/* Interactive Clickable SVG Graph (Boxes + Clickable Arrows!) */}
       <div className="gb-card-hard rounded-lg p-3 sm:p-4 overflow-x-auto">
         <svg
-          viewBox="0 0 960 410"
+          viewBox="0 0 960 415"
           className="w-full min-w-[700px] h-auto select-none"
           role="img"
-          aria-label="Interactive diagram showing how student files connect to src.api and controller loop"
+          aria-label="Interactive code wiring diagram where both file nodes and connection arrows are clickable"
         >
           <defs>
             <marker
@@ -242,7 +561,7 @@ export const CodeConnectionDiagram: React.FC<CodeConnectionDiagramProps> = ({ co
               <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--gb-purple)" />
             </marker>
             <marker
-              id="arrow-muted"
+              id="arrow-yellow"
               viewBox="0 0 10 10"
               refX="8"
               refY="5"
@@ -250,7 +569,7 @@ export const CodeConnectionDiagram: React.FC<CodeConnectionDiagramProps> = ({ co
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--gb-fg-muted)" />
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--gb-yellow)" />
             </marker>
           </defs>
 
@@ -259,108 +578,212 @@ export const CodeConnectionDiagram: React.FC<CodeConnectionDiagramProps> = ({ co
             x="14"
             y="14"
             width="430"
-            height="382"
+            height="386"
             rx="10"
             fill="none"
             stroke="var(--gb-bg2)"
             strokeDasharray="6 4"
           />
           <text x="28" y="36" fontSize="11" fontFamily="monospace" fontWeight="700" fill="var(--gb-fg-muted)">
-            PHASE A · WORLD BUILD &amp; VALIDATION (RUNS ONCE PER SEED)
+            PHASE A · WORLD BUILD &amp; VALIDATION (ONCE PER SEED)
           </text>
 
           <rect
             x="464"
             y="14"
             width="482"
-            height="382"
+            height="386"
             rx="10"
             fill="none"
             stroke="var(--gb-bg2)"
             strokeDasharray="6 4"
           />
           <text x="478" y="36" fontSize="11" fontFamily="monospace" fontWeight="700" fill="var(--gb-fg-muted)">
-            PHASE B · LIVE TURN LOOP (REPEATS EVERY ACTION UNTIL EXIT)
+            PHASE B · LIVE TURN LOOP (EVERY ACTION UNTIL EXIT)
           </text>
 
-          {/* ARROWS / WIRES */}
-          {/* 1. terrain -> level (DI) */}
-          <path
-            d="M 218 110 L 254 110"
-            fill="none"
-            stroke={wireColor('terrain', 'level', 'var(--gb-aqua)')}
-            strokeWidth="2.5"
-            markerEnd="url(#arrow-aqua)"
-          />
-          <text x="220" y="99" fontSize="10" fontFamily="monospace" fill="var(--gb-aqua)">
-            DI
-          </text>
+          {/* CLICKABLE WIRES */}
+          {/* Wire 1: terrain -> level (DI) */}
+          <g onClick={() => handleSelect('wire-di')} style={{ cursor: 'pointer' }}>
+            <path d="M 210 112 L 260 112" fill="none" stroke="transparent" strokeWidth="22" />
+            <path
+              d="M 214 112 L 254 112"
+              fill="none"
+              stroke={wireStroke('wire-di', 'var(--gb-aqua)')}
+              strokeWidth={wireWidth('wire-di')}
+              markerEnd="url(#arrow-aqua)"
+            />
+            <rect
+              x="217"
+              y="84"
+              width="34"
+              height="18"
+              rx="4"
+              fill={selected === 'wire-di' ? 'var(--gb-aqua)' : 'var(--gb-bg0)'}
+              stroke="var(--gb-aqua)"
+              strokeWidth="1.2"
+            />
+            <text
+              x="234"
+              y="97"
+              textAnchor="middle"
+              fontSize="10"
+              fontFamily="monospace"
+              fontWeight="700"
+              fill={selected === 'wire-di' ? '#1d2021' : 'var(--gb-aqua)'}
+            >
+              DI
+            </text>
+          </g>
 
-          {/* 2. entities -> level / engine */}
-          <path
-            d="M 118 232 L 118 198 L 325 198 L 325 170"
-            fill="none"
-            stroke={wireColor('character', 'level', 'var(--gb-fg-muted)')}
-            strokeWidth="1.8"
-            markerEnd="url(#arrow-muted)"
-          />
-          <path
-            d="M 248 232 L 248 198"
-            fill="none"
-            stroke={wireColor('artifact', 'level', 'var(--gb-fg-muted)')}
-            strokeWidth="1.8"
-          />
-          <path
-            d="M 378 232 L 378 198 L 325 198"
-            fill="none"
-            stroke={wireColor('enemy', 'level', 'var(--gb-fg-muted)')}
-            strokeWidth="1.8"
-          />
-          <text x="150" y="216" fontSize="10" fontFamily="monospace" fill="var(--gb-fg-muted)">
-            validated *Definition records (id, pos, value / penalty)
-          </text>
+          {/* Wire 2: entities -> level */}
+          <g onClick={() => handleSelect('wire-entities')} style={{ cursor: 'pointer' }}>
+            <path d="M 94 232 L 94 198 L 378 198" fill="none" stroke="transparent" strokeWidth="20" />
+            <path
+              d="M 94 232 L 94 198 L 325 198 L 325 170"
+              fill="none"
+              stroke={wireStroke('wire-entities', 'var(--gb-yellow)')}
+              strokeWidth={wireWidth('wire-entities')}
+              markerEnd="url(#arrow-yellow)"
+            />
+            <path
+              d="M 238 232 L 238 198"
+              fill="none"
+              stroke={wireStroke('wire-entities', 'var(--gb-yellow)')}
+              strokeWidth={wireWidth('wire-entities')}
+            />
+            <path
+              d="M 378 232 L 378 198 L 325 198"
+              fill="none"
+              stroke={wireStroke('wire-entities', 'var(--gb-yellow)')}
+              strokeWidth={wireWidth('wire-entities')}
+            />
+            <rect
+              x="128"
+              y="188"
+              width="174"
+              height="20"
+              rx="4"
+              fill={selected === 'wire-entities' ? 'var(--gb-yellow)' : 'var(--gb-bg0)'}
+              stroke="var(--gb-yellow)"
+              strokeWidth="1.2"
+            />
+            <text
+              x="215"
+              y="202"
+              textAnchor="middle"
+              fontSize="10"
+              fontFamily="monospace"
+              fontWeight="700"
+              fill={selected === 'wire-entities' ? '#1d2021' : 'var(--gb-yellow)'}
+            >
+              *Definition Records
+            </text>
+          </g>
 
-          {/* 3. level -> engine (LevelDefinition) */}
-          <path
-            d="M 432 110 L 486 110"
-            fill="none"
-            stroke={wireColor('level', 'engine', 'var(--gb-green)')}
-            strokeWidth="2.8"
-            markerEnd="url(#arrow-green)"
-          />
-          <text x="438" y="96" fontSize="10" fontFamily="monospace" fontWeight="700" fill="var(--gb-green)">
-            LevelDef
-          </text>
+          {/* Wire 3: level -> engine */}
+          <g onClick={() => handleSelect('wire-leveldef')} style={{ cursor: 'pointer' }}>
+            <path d="M 432 112 L 490 112" fill="none" stroke="transparent" strokeWidth="24" />
+            <path
+              d="M 432 112 L 485 112"
+              fill="none"
+              stroke={wireStroke('wire-leveldef', 'var(--gb-green)')}
+              strokeWidth={wireWidth('wire-leveldef')}
+              markerEnd="url(#arrow-green)"
+            />
+            <rect
+              x="433"
+              y="84"
+              width="52"
+              height="18"
+              rx="4"
+              fill={selected === 'wire-leveldef' ? 'var(--gb-green)' : 'var(--gb-bg0)'}
+              stroke="var(--gb-green)"
+              strokeWidth="1.2"
+            />
+            <text
+              x="459"
+              y="97"
+              textAnchor="middle"
+              fontSize="9.5"
+              fontFamily="monospace"
+              fontWeight="700"
+              fill={selected === 'wire-leveldef' ? '#1d2021' : 'var(--gb-green)'}
+            >
+              LevelDef
+            </text>
+          </g>
 
-          {/* 4. engine -> controller (WorldSnapshot top loop) */}
-          <path
-            d="M 678 100 C 710 100, 718 100, 738 100"
-            fill="none"
-            stroke={wireColor('engine', 'controller', 'var(--gb-purple)')}
-            strokeWidth="2.8"
-            markerEnd="url(#arrow-purple)"
-          />
-          <text x="682" y="88" fontSize="10" fontFamily="monospace" fontWeight="700" fill="var(--gb-purple)">
-            Snapshot
-          </text>
+          {/* Wire 4: engine -> controller (WorldSnapshot) */}
+          <g onClick={() => handleSelect('wire-snapshot')} style={{ cursor: 'pointer' }}>
+            <path d="M 678 102 L 740 102" fill="none" stroke="transparent" strokeWidth="24" />
+            <path
+              d="M 678 102 L 736 102"
+              fill="none"
+              stroke={wireStroke('wire-snapshot', 'var(--gb-purple)')}
+              strokeWidth={wireWidth('wire-snapshot')}
+              markerEnd="url(#arrow-purple)"
+            />
+            <rect
+              x="680"
+              y="74"
+              width="58"
+              height="18"
+              rx="4"
+              fill={selected === 'wire-snapshot' ? 'var(--gb-purple)' : 'var(--gb-bg0)'}
+              stroke="var(--gb-purple)"
+              strokeWidth="1.2"
+            />
+            <text
+              x="709"
+              y="87"
+              textAnchor="middle"
+              fontSize="9.5"
+              fontFamily="monospace"
+              fontWeight="700"
+              fill={selected === 'wire-snapshot' ? '#1d2021' : 'var(--gb-purple)'}
+            >
+              Snapshot
+            </text>
+          </g>
 
-          {/* 5. controller -> engine (WorldAction return loop) */}
-          <path
-            d="M 835 174 L 835 280 L 580 280 L 580 176"
-            fill="none"
-            stroke={wireColor('controller', 'engine', 'var(--gb-orange)')}
-            strokeWidth="2.8"
-            strokeDasharray="6 4"
-            markerEnd="url(#arrow-orange)"
-          />
-          <rect x="615" y="266" width="192" height="24" rx="4" fill="var(--gb-bg0)" stroke="var(--gb-orange)" strokeWidth="1.2" />
-          <text x="711" y="282" textAnchor="middle" fontSize="10.5" fontFamily="monospace" fontWeight="700" fill="var(--gb-orange)">
-            WorldAction (MOVE/COLLECT/ENGAGE/EXIT)
-          </text>
+          {/* Wire 5: controller -> engine (WorldAction return loop) */}
+          <g onClick={() => handleSelect('wire-action')} style={{ cursor: 'pointer' }}>
+            <path d="M 835 174 L 835 280 L 580 280 L 580 176" fill="none" stroke="transparent" strokeWidth="24" />
+            <path
+              d="M 835 174 L 835 280 L 580 280 L 580 176"
+              fill="none"
+              stroke={wireStroke('wire-action', 'var(--gb-orange)')}
+              strokeWidth={wireWidth('wire-action')}
+              strokeDasharray="6 4"
+              markerEnd="url(#arrow-orange)"
+            />
+            <rect
+              x="600"
+              y="266"
+              width="218"
+              height="24"
+              rx="4"
+              fill={selected === 'wire-action' ? 'var(--gb-orange)' : 'var(--gb-bg0)'}
+              stroke="var(--gb-orange)"
+              strokeWidth="1.3"
+            />
+            <text
+              x="709"
+              y="282"
+              textAnchor="middle"
+              fontSize="10.5"
+              fontFamily="monospace"
+              fontWeight="700"
+              fill={selected === 'wire-action' ? '#1d2021' : 'var(--gb-orange)'}
+            >
+              WorldAction (MOVE / COLLECT / ENGAGE / EXIT)
+            </text>
+          </g>
 
           {/* NODE 1: terrain_generator.py */}
           <g {...nodeBoxProps('terrain')}>
-            <rect x="28" y="64" width="190" height="96" rx="8" />
+            <rect x="28" y="64" width="186" height="96" rx="8" />
             <text x="42" y="86" fontSize="11" fontFamily="monospace" fontWeight="700" fill="var(--gb-aqua)">
               terrain_generator.py
             </text>
@@ -434,9 +857,8 @@ export const CodeConnectionDiagram: React.FC<CodeConnectionDiagramProps> = ({ co
             </text>
           </g>
 
-          {/* Rule note below entities */}
-          <text x="30" y="352" fontSize="11" fontFamily="monospace" fill="var(--gb-fg-muted)">
-            Entities validate inputs in __init__ via src.api; they NEVER move or store runtime HP.
+          <text x="30" y="355" fontSize="11" fontFamily="monospace" fill="var(--gb-fg-muted)">
+            Tip: Click any arrow label ("DI", "LevelDef", "Snapshot", "WorldAction") to see its exact code!
           </text>
 
           {/* NODE 4: src.api Engine Loop */}
@@ -480,47 +902,88 @@ export const CodeConnectionDiagram: React.FC<CodeConnectionDiagramProps> = ({ co
           </g>
 
           {/* Loop Timing Explanation inside Phase B */}
-          <rect x="488" y="316" width="444" height="62" rx="6" fill="var(--gb-bg0-s)" stroke="var(--gb-bg2)" />
-          <text x="502" y="338" fontSize="11" fontFamily="monospace" fontWeight="700" fill="var(--gb-aqua)">
+          <rect x="488" y="320" width="444" height="62" rx="6" fill="var(--gb-bg0-s)" stroke="var(--gb-bg2)" />
+          <text x="502" y="342" fontSize="11" fontFamily="monospace" fontWeight="700" fill="var(--gb-aqua)">
             Single-Turn Tick Order:
           </text>
-          <text x="502" y="358" fontSize="11" fill="var(--gb-fg)">
+          <text x="502" y="362" fontSize="11" fill="var(--gb-fg)">
             Validate Action → Move/Collect/Engage → Step Patrols (+1 turn) → Collision Check
           </text>
         </svg>
       </div>
 
-      {/* Selected Node Connection Details */}
-      <div className="gb-card-hard rounded-md p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-          <span className="font-bold" style={{ color: active.accent }}>
-            {active.title} · {active.file}
-          </span>
-          <span className="text-[var(--gb-fg-muted)]">{active.phase}</span>
+      {/* Selected Node / Wire Exact Code Inspector */}
+      <div className="gb-card-hard rounded-md p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[var(--gb-bg2)] pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-mono">
+              <span className="font-bold" style={{ color: active.accent }}>
+                {active.kind}
+              </span>
+              <span className="text-[var(--gb-fg-muted)]">·</span>
+              <span className="text-[var(--gb-fg-muted)]">{active.subtitle}</span>
+            </div>
+            <h4 className="text-base sm:text-lg font-bold text-[var(--gb-fg0)] mt-0.5">
+              {active.title}
+            </h4>
+          </div>
+
+          {!compact && active.walkthroughFileId && (
+            <button
+              type="button"
+              onClick={() => handleJumpToWalkthrough(active.walkthroughFileId)}
+              className="px-3 py-1.5 rounded font-mono text-xs font-semibold bg-[var(--gb-bg1)] border border-[var(--gb-bg2)] text-[var(--gb-orange)] hover:border-[var(--gb-orange)] cursor-pointer flex items-center gap-1.5 self-start sm:self-auto whitespace-nowrap"
+            >
+              <Code2 className="w-3.5 h-3.5" />
+              <span>Open Full Annotated File</span>
+              <ExternalLink className="w-3 h-3" />
+            </button>
+          )}
         </div>
 
-        <p className="text-sm text-[var(--gb-fg0)] leading-relaxed">{active.plainEnglish}</p>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs font-mono">
-          <div className="p-3 rounded bg-[var(--gb-bg0-s)] border border-[var(--gb-bg2)]">
-            <div className="text-[var(--gb-aqua)] font-semibold mb-1">INCOMING CONNECTION (RECEIVES)</div>
-            <div className="text-[var(--gb-fg)] leading-relaxed">{active.connectsFrom}</div>
+        {/* How It Connects Chain */}
+        <div className="p-3 rounded bg-[var(--gb-bg0-s)] border border-[var(--gb-bg2)] space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+            <span className="text-[var(--gb-aqua)] font-semibold">{active.connectsFrom}</span>
+            <ArrowRight className="w-3.5 h-3.5 text-[var(--gb-orange)] shrink-0" />
+            <span className="text-[var(--gb-green)] font-semibold">{active.connectsTo}</span>
           </div>
-          <div className="p-3 rounded bg-[var(--gb-bg0-s)] border border-[var(--gb-bg2)]">
-            <div className="text-[var(--gb-green)] font-semibold mb-1">OUTGOING CONNECTION (SENDS TO)</div>
-            <div className="text-[var(--gb-fg)] leading-relaxed">{active.connectsTo}</div>
-          </div>
+          <p className="text-xs sm:text-sm text-[var(--gb-fg)] leading-relaxed">{active.howConnected}</p>
         </div>
 
-        <div
-          className="p-2.5 rounded border text-xs font-mono overflow-x-auto"
-          style={{
-            backgroundColor: 'var(--gb-code-bg)',
-            borderColor: 'var(--gb-code-border)',
-            color: 'var(--gb-yellow)',
-          }}
-        >
-          {active.codeLine}
+        {/* Side-by-Side Exact Python Code Used on Both Ends */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <div className="text-xs font-mono font-bold text-[var(--gb-yellow)]">
+              {active.leftCodeTitle}
+            </div>
+            <pre
+              className="rounded p-3 text-xs font-mono overflow-x-auto leading-relaxed border"
+              style={{
+                backgroundColor: 'var(--gb-code-bg)',
+                borderColor: 'var(--gb-code-border)',
+                color: 'var(--gb-fg0)',
+              }}
+            >
+              {active.leftCode.join('\n')}
+            </pre>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-xs font-mono font-bold text-[var(--gb-aqua)]">
+              {active.rightCodeTitle}
+            </div>
+            <pre
+              className="rounded p-3 text-xs font-mono overflow-x-auto leading-relaxed border"
+              style={{
+                backgroundColor: 'var(--gb-code-bg)',
+                borderColor: 'var(--gb-code-border)',
+                color: 'var(--gb-fg0)',
+              }}
+            >
+              {active.rightCode.join('\n')}
+            </pre>
+          </div>
         </div>
       </div>
     </div>
