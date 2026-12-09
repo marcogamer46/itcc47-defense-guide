@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, Check, Sparkles } from 'lucide-react';
 import { SHARED_STUDY_PILLARS } from '../data/defensePrep';
+import { CodeConnectionDiagram } from './CodeConnectionDiagram';
 import {
   ArtifactGemIcon,
   DijkstraGraphIcon,
@@ -188,6 +189,9 @@ export const KissModeView: React.FC<KissModeViewProps> = ({
             <span className="text-[var(--gb-aqua)] font-semibold">5 Shared Rules Everyone Needs</span>
           </div>
         </section>
+
+        {/* Visual Wiring Diagram in KISS Mode */}
+        <CodeConnectionDiagram compact />
 
         {/* Interactive Enemy & Coin Mini-Lab in KISS Mode */}
         <section className="gb-card rounded-xl p-6 space-y-4">

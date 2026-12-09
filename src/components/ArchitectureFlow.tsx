@@ -13,6 +13,7 @@ import {
   PatrolGuardIcon,
   TreeTopologyIcon,
 } from './GruvboxIcons';
+import { CodeConnectionDiagram } from './CodeConnectionDiagram';
 
 interface StageNode {
   id: string;
@@ -119,9 +120,12 @@ export const ArchitectureFlow: React.FC = () => {
           </h2>
         </div>
         <p className="text-sm text-[var(--gb-fg-muted)] max-w-md">
-          Click any module in the data pipeline to inspect its exact inputs, outputs, and what every teammate should explain if panelists ask about it.
+          Click any box or arrow in the diagram below to trace how the 6 student files wire into <code className="font-mono">src.api</code> and loop every turn.
         </p>
       </div>
+
+      {/* Visual SVG Node & Arrow Connection Diagram */}
+      <CodeConnectionDiagram />
 
       {/* Interactive Horizontal Pipeline */}
       <div className="gb-card rounded-lg p-5 sm:p-6 space-y-6">
